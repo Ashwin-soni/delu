@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { ArrowUpRight, Sparkles, TrendingUp, Code2, Zap } from "lucide-react";
 import ThreeCanvas from "./ThreeCanvas";
 
@@ -40,6 +41,42 @@ export default function HeroSection() {
           <span className="text-[#facc15] font-semibold">Anirudh Soni</span>. We build award-caliber web apps and run
           ruthless <strong className="text-[#faf7f2]">Google &amp; Meta Ad campaigns</strong> that print measurable revenue.
         </p>
+
+        {/* Founders Live Intro Badge */}
+        <div className="mt-7 flex items-center justify-center">
+          <a
+            href="#founders"
+            className="inline-flex items-center gap-3.5 p-2 pr-5 rounded-full bg-[#14110f]/90 border border-[#facc15]/30 hover:border-[#facc15] transition-all backdrop-blur-md shadow-xl group hover:shadow-[0_0_25px_rgba(250,204,21,0.25)]"
+          >
+            <div className="flex -space-x-3">
+              <div className="relative w-12 h-12 rounded-full overflow-hidden border-2 border-[#facc15] shadow-md bg-[#241a13]">
+                <Image
+                  src="/founders/ashwin-avatar.jpg"
+                  alt="Ashwin Soni"
+                  fill
+                  sizes="48px"
+                  className="object-cover object-top"
+                />
+              </div>
+              <div className="relative w-12 h-12 rounded-full overflow-hidden border-2 border-[#facc15] shadow-md bg-[#241a13]">
+                <Image
+                  src="/founders/anirudh-avatar.jpg"
+                  alt="Anirudh Soni"
+                  fill
+                  sizes="48px"
+                  className="object-cover object-top"
+                />
+              </div>
+            </div>
+            <div className="text-left font-mono">
+              <div className="text-xs font-bold text-[#faf7f2] group-hover:text-[#facc15] transition-colors flex items-center gap-1.5">
+                <span>Ashwin Soni &amp; Anirudh Soni</span>
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+              </div>
+              <div className="text-[10px] text-[#a8a29e]">Co-Founders &amp; Full-Stack Web Developers</div>
+            </div>
+          </a>
+        </div>
 
         {/* Interactive CTAs */}
         <div className="mt-10 flex flex-col sm:flex-row items-center justify-center gap-4 sm:gap-5">

@@ -75,18 +75,65 @@ export async function POST(request: Request) {
   }
 
   try {
-    const client = await getMongoClientPromise();
-    const database = client.db(process.env.MONGODB_DB || "delulogic");
+    try {
+      const client = await getMongoClientPromise();
+      const database = client.db(process.env.MONGODB_DB || "delulogic");
 
-    await database.collection("contact_inquiries").insertOne({
-      name,
-      email,
-      services,
-      budget,
-      website,
-      details,
-      createdAt: new Date(),
-    });
+      await database.collection("contact_inquiries").insertOne({
+        name,
+        email,
+        services,
+        budget,
+        website,
+        details,
+        createdAt: new Date(),
+      });
+    } catch (dbErr) {
+      console.warn("MongoDB direct insert skipped or failed:", dbErr);
+    }
+
+    // Save as unified lead in Delulogic Management System
+    try {
+      const { saveLead, getDbStore } = await import("@/lib/db");
+      const newLead = await saveLead({
+        name,
+        email,
+        website,
+        services,
+        budget,
+        details,
+        status: "new",
+        source: "website",
+        estimatedValue: budget === "$15k+" ? 15000 : budget === "$7k - $15k" ? 10000 : 5000,
+        syncedToSheets: false,
+      });
+
+      // Auto-sync to Google Sheets if configured
+      const store = await getDbStore();
+      if (store.settings.autoSyncToSheets && store.settings.googleSheetsWebhookUrl) {
+        fetch(store.settings.googleSheetsWebhookUrl, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "new_lead",
+            timestamp: new Date().toISOString(),
+            lead: {
+              ID: newLead._id,
+              Date: new Date().toLocaleDateString("en-US"),
+              Name: name,
+              Email: email,
+              Website: website,
+              Services: services.join(", "),
+              Budget: budget,
+              Details: details,
+              Status: "NEW",
+            },
+          }),
+        }).catch((err) => console.warn("Google Sheet auto-sync error:", err));
+      }
+    } catch (leadErr) {
+      console.warn("Lead store insert error:", leadErr);
+    }
 
     return Response.json({ success: true }, { status: 201 });
   } catch (error) {

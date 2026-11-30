@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { Sparkles, Menu, X, ArrowUpRight } from "lucide-react";
+import { Sparkles, Menu, X, ArrowUpRight, Lock } from "lucide-react";
 
 export default function Navbar() {
   const [scrolled, setScrolled] = useState(false);
@@ -73,6 +73,15 @@ export default function Navbar() {
           </div>
 
           <a
+            href="/admin"
+            className="p-2 rounded-full bg-[#1c1815] border border-[#2e2620] hover:border-[#facc15]/40 text-[#a8a29e] hover:text-[#facc15] transition-colors"
+            title="Admin Management Portal"
+            aria-label="Admin Portal"
+          >
+            <Lock className="w-4 h-4" />
+          </a>
+
+          <a
             href="#contact"
             className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#facc15] text-[#0c0a09] font-bold text-sm hover:bg-[#fef08a] transition-all duration-300 hover:shadow-[0_0_20px_rgba(250,204,21,0.5)] active:scale-95"
           >
@@ -109,6 +118,14 @@ export default function Navbar() {
               {link.name}
             </a>
           ))}
+          <a
+            href="/admin"
+            onClick={() => setMobileMenuOpen(false)}
+            className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#1c1815] border border-[#2e2620] text-xs font-mono text-[#fef08a] hover:border-[#facc15]/40"
+          >
+            <Lock className="w-3.5 h-3.5 text-[#facc15]" />
+            <span>Admin Management Portal</span>
+          </a>
           <a
             href="#contact"
             onClick={() => setMobileMenuOpen(false)}
