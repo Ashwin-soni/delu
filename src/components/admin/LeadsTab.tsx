@@ -586,6 +586,7 @@ export default function LeadsTab({
         onSaveWebhookUrl={onSaveWebhookUrl}
         onSyncNow={handleSyncToSheets}
         syncing={syncing}
+        onRefresh={onRefresh}
       />
     </div>
   );
