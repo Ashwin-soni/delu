@@ -162,10 +162,10 @@ export default function OverviewTab({
             <TrendingUp className="w-4 h-4 text-[#facc15]" />
           </div>
           <div className="text-3xl font-black text-[#facc15] mt-2 font-mono">
-            ${netCashMargin.toLocaleString()}
+            ₹{netCashMargin.toLocaleString("en-IN")}
           </div>
           <div className="text-[11px] text-[#a8a29e] font-mono mt-2">
-            In: +${totalInflow.toLocaleString()} &bull; Out: -${totalOutflow.toLocaleString()}
+            In: +₹{totalInflow.toLocaleString("en-IN")} &bull; Out: -₹{totalOutflow.toLocaleString("en-IN")}
           </div>
         </div>
 
@@ -179,7 +179,7 @@ export default function OverviewTab({
             <Clock className="w-4 h-4 text-amber-400" />
           </div>
           <div className="text-3xl font-black text-amber-400 mt-2 font-mono">
-            ${pendingAmount.toLocaleString()}
+            ₹{pendingAmount.toLocaleString("en-IN")}
           </div>
           <div className="text-[11px] text-[#a8a29e] font-mono mt-2">
             {pendingInvoices.length} pending payment
@@ -226,7 +226,7 @@ export default function OverviewTab({
 
                 <div className="text-right">
                   <div className="text-xs font-mono font-bold text-[#facc15]">
-                    ${(lead.estimatedValue || 0).toLocaleString()}
+                    ₹{(lead.estimatedValue || 0).toLocaleString("en-IN")}
                   </div>
                   <div className="text-[10px] text-[#78716c] font-mono">
                     {new Date(lead.createdAt).toLocaleDateString()}

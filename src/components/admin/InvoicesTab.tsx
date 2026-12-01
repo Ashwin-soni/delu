@@ -41,7 +41,7 @@ export default function InvoicesTab({
   const [clientEmail, setClientEmail] = useState(prefilledClient?.email || "");
   const [clientBrand, setClientBrand] = useState(prefilledClient?.brand || "");
   const [clientId, setClientId] = useState(prefilledClient?._id || "");
-  const [currency, setCurrency] = useState<"USD" | "INR">("USD");
+  const [currency, setCurrency] = useState<"USD" | "INR">("INR");
   const [issueDate, setIssueDate] = useState(new Date().toISOString().split("T")[0]);
   const [dueDate, setDueDate] = useState(
     new Date(Date.now() + 86400000 * 14).toISOString().split("T")[0]
@@ -58,8 +58,8 @@ export default function InvoicesTab({
       id: "item_1",
       description: "High-Performance Next.js 15 Web Application & Three.js 3D Setup",
       quantity: 1,
-      rate: 7500,
-      amount: 7500,
+      rate: 75000,
+      amount: 75000,
     },
   ]);
 
@@ -83,8 +83,8 @@ export default function InvoicesTab({
         id: `item_${Date.now()}`,
         description: "",
         quantity: 1,
-        rate: 1000,
-        amount: 1000,
+        rate: 15000,
+        amount: 15000,
       },
     ]);
   };
@@ -209,19 +209,19 @@ export default function InvoicesTab({
         <div className="p-4 rounded-2xl bg-[#14110f] border border-[#2e2620]">
           <div className="text-xs text-[#a8a29e] font-mono">Total Invoiced</div>
           <div className="text-2xl font-black text-[#facc15] mt-0.5">
-            ${totalBilled.toLocaleString()}
+            ₹{totalBilled.toLocaleString("en-IN")}
           </div>
         </div>
         <div className="p-4 rounded-2xl bg-[#14110f] border border-[#2e2620]">
           <div className="text-xs text-[#a8a29e] font-mono">Collected (Paid)</div>
           <div className="text-2xl font-black text-emerald-400 mt-0.5">
-            ${totalCollected.toLocaleString()}
+            ₹{totalCollected.toLocaleString("en-IN")}
           </div>
         </div>
         <div className="p-4 rounded-2xl bg-[#14110f] border border-[#2e2620]">
           <div className="text-xs text-[#a8a29e] font-mono">Pending Receivables</div>
           <div className="text-2xl font-black text-amber-400 mt-0.5">
-            ${totalPending.toLocaleString()}
+            ₹{totalPending.toLocaleString("en-IN")}
           </div>
         </div>
       </div>
@@ -477,8 +477,8 @@ export default function InvoicesTab({
                     onChange={(e) => setCurrency(e.target.value as "USD" | "INR")}
                     className="w-full px-3 py-2 rounded-xl bg-[#1c1815] border border-[#2e2620] text-xs text-[#faf7f2]"
                   >
-                    <option value="USD">USD ($)</option>
                     <option value="INR">INR (₹)</option>
+                    <option value="USD">USD ($)</option>
                   </select>
                 </div>
                 <div>

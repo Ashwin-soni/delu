@@ -4,8 +4,8 @@ import { useState } from "react";
 import { Calculator, DollarSign, TrendingUp, Sparkles, ArrowRight, ShieldCheck } from "lucide-react";
 
 export default function RoiEstimator() {
-  const [adSpend, setAdSpend] = useState<number>(5000);
-  const [aov, setAov] = useState<number>(120);
+  const [adSpend, setAdSpend] = useState<number>(50000);
+  const [aov, setAov] = useState<number>(2500);
   const [businessType, setBusinessType] = useState<"ecommerce" | "saas" | "service">("ecommerce");
 
   // Dynamic calculation logic based on industry benchmarks optimized by Delulogic
@@ -98,22 +98,22 @@ export default function RoiEstimator() {
                     Monthly Ad Budget
                   </span>
                   <span className="font-mono text-xl font-bold text-[#facc15]">
-                    ${adSpend.toLocaleString()}
+                    ₹{adSpend.toLocaleString("en-IN")}
                   </span>
                 </div>
                 <input
                   type="range"
-                  min={1000}
-                  max={50000}
-                  step={500}
+                  min={10000}
+                  max={500000}
+                  step={5000}
                   value={adSpend}
                   onChange={(e) => setAdSpend(Number(e.target.value))}
                   className="w-full h-2 bg-[#2b180d] rounded-lg appearance-none cursor-pointer accent-[#facc15]"
                 />
                 <div className="flex justify-between text-[10px] font-mono text-[#a8a29e] mt-2">
-                  <span>$1,000/mo</span>
-                  <span>$25,000/mo</span>
-                  <span>$50,000/mo</span>
+                  <span>₹10,000/mo</span>
+                  <span>₹2,50,000/mo</span>
+                  <span>₹5,00,000/mo</span>
                 </div>
               </div>
 
@@ -124,22 +124,22 @@ export default function RoiEstimator() {
                     Avg. Order Value / Customer LTV
                   </span>
                   <span className="font-mono text-xl font-bold text-[#faf7f2]">
-                    ${aov.toLocaleString()}
+                    ₹{aov.toLocaleString("en-IN")}
                   </span>
                 </div>
                 <input
                   type="range"
-                  min={30}
-                  max={2000}
-                  step={10}
+                  min={500}
+                  max={25000}
+                  step={250}
                   value={aov}
                   onChange={(e) => setAov(Number(e.target.value))}
                   className="w-full h-2 bg-[#2b180d] rounded-lg appearance-none cursor-pointer accent-[#facc15]"
                 />
                 <div className="flex justify-between text-[10px] font-mono text-[#a8a29e] mt-2">
-                  <span>$30</span>
-                  <span>$1,000</span>
-                  <span>$2,000</span>
+                  <span>₹500</span>
+                  <span>₹12,500</span>
+                  <span>₹25,000</span>
                 </div>
               </div>
 
@@ -165,7 +165,7 @@ export default function RoiEstimator() {
                 <div className="mt-6">
                   <div className="text-xs font-mono text-[#a8a29e]">Estimated Gross Revenue</div>
                   <div className="text-4xl sm:text-5xl font-black text-[#faf7f2] mt-1 tracking-tight">
-                    ${projectedRevenue.toLocaleString()}
+                    ₹{projectedRevenue.toLocaleString("en-IN")}
                     <span className="text-sm font-mono font-normal text-[#facc15] ml-2">/mo</span>
                   </div>
                 </div>
@@ -174,13 +174,13 @@ export default function RoiEstimator() {
                   <div>
                     <div className="text-xs text-[#a8a29e]">Est. Conversions</div>
                     <div className="text-xl font-bold font-mono text-[#faf7f2] mt-0.5">
-                      ~{estimatedConversions.toLocaleString()}
+                      ~{estimatedConversions.toLocaleString("en-IN")}
                     </div>
                   </div>
                   <div>
                     <div className="text-xs text-[#a8a29e]">Projected Net Margin</div>
                     <div className="text-xl font-bold font-mono text-[#facc15] mt-0.5">
-                      +${estimatedNetProfit.toLocaleString()}
+                      +₹{estimatedNetProfit.toLocaleString("en-IN")}
                     </div>
                   </div>
                 </div>

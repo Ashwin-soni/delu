@@ -9,7 +9,7 @@ export default function WorkShowcase() {
       subtitle: "3D Interactive Eyewear Store + Meta Ads Blitz",
       category: "Web Dev & Meta Ads",
       metric: "4.9x ROAS",
-      detail: "$520,000+ Revenue in 90 Days",
+      detail: "₹4.2 Crore+ Revenue in 90 Days",
       tags: ["Next.js 15", "Three.js 3D", "Meta Ads", "Instagram Reels"],
       color: "from-[#facc15] to-[#783818]",
       description:

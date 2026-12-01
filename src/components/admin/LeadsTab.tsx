@@ -50,10 +50,10 @@ export default function LeadsTab({
     phone: "",
     website: "",
     services: ["Web Development"],
-    budget: "$3k - $7k",
+    budget: "₹50k - ₹1.5 Lakh",
     details: "",
     status: "new" as Lead["status"],
-    estimatedValue: 5000,
+    estimatedValue: 75000,
     source: "manual",
     notes: "",
   });
@@ -118,10 +118,10 @@ export default function LeadsTab({
           phone: "",
           website: "",
           services: ["Web Development"],
-          budget: "$3k - $7k",
+          budget: "₹50k - ₹1.5 Lakh",
           details: "",
           status: "new",
-          estimatedValue: 5000,
+          estimatedValue: 75000,
           source: "manual",
           notes: "",
         });
@@ -208,7 +208,7 @@ export default function LeadsTab({
         <div className="p-4 rounded-2xl bg-[#14110f] border border-[#2e2620]">
           <div className="text-xs text-[#a8a29e] font-mono">Est. Pipeline</div>
           <div className="text-2xl font-black text-[#faf7f2] mt-0.5">
-            ${totalPipeline.toLocaleString()}
+            ₹{totalPipeline.toLocaleString("en-IN")}
           </div>
         </div>
       </div>
@@ -524,15 +524,15 @@ export default function LeadsTab({
                     onChange={(e) => setNewLead({ ...newLead, budget: e.target.value })}
                     className="w-full px-3 py-2.5 rounded-xl bg-[#1c1815] border border-[#2e2620] text-xs text-[#faf7f2] focus:outline-none focus:border-[#facc15]"
                   >
-                    <option value="Under $3,000">Under $3,000</option>
-                    <option value="$3k - $7k">$3k - $7k</option>
-                    <option value="$7k - $15k">$7k - $15k</option>
-                    <option value="$15k+">$15k+</option>
+                    <option value="Under ₹50,000">Under ₹50,000</option>
+                    <option value="₹50k - ₹1.5 Lakh">₹50k - ₹1.5 Lakh</option>
+                    <option value="₹1.5L - ₹5 Lakh">₹1.5L - ₹5 Lakh</option>
+                    <option value="₹5 Lakh+">₹5 Lakh+</option>
                   </select>
                 </div>
                 <div>
                   <label className="block text-xs font-mono uppercase text-[#a8a29e] mb-1">
-                    Est. Value ($)
+                    Est. Value (₹)
                   </label>
                   <input
                     type="number"

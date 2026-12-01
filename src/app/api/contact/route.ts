@@ -9,6 +9,10 @@ const servicesList = [
 ] as const;
 
 const budgetOptions = [
+  "Under ₹50,000",
+  "₹50k - ₹1.5 Lakh",
+  "₹1.5L - ₹5 Lakh",
+  "₹5 Lakh+",
   "Under $3,000",
   "$3k - $7k",
   "$7k - $15k",
@@ -104,7 +108,14 @@ export async function POST(request: Request) {
         details,
         status: "new",
         source: "website",
-        estimatedValue: budget === "$15k+" ? 15000 : budget === "$7k - $15k" ? 10000 : 5000,
+        estimatedValue:
+          budget === "₹5 Lakh+" || budget === "$15k+"
+            ? 500000
+            : budget === "₹1.5L - ₹5 Lakh" || budget === "$7k - $15k"
+            ? 250000
+            : budget === "₹50k - ₹1.5 Lakh" || budget === "$3k - $7k"
+            ? 100000
+            : 35000,
         syncedToSheets: false,
       });
 

@@ -15,7 +15,7 @@ export default function ContactSection() {
   const [selectedServices, setSelectedServices] = useState<string[]>([
     "Web Development",
   ]);
-  const [budget, setBudget] = useState<string>("$3k - $7k");
+  const [budget, setBudget] = useState<string>("₹50k - ₹1.5 Lakh");
   const [formData, setFormData] = useState({
     name: "",
     email: "",
@@ -35,10 +35,10 @@ export default function ContactSection() {
   ];
 
   const budgetOptions = [
-    "Under $3,000",
-    "$3k - $7k",
-    "$7k - $15k",
-    "$15k+",
+    "Under ₹50,000",
+    "₹50k - ₹1.5 Lakh",
+    "₹1.5L - ₹5 Lakh",
+    "₹5 Lakh+",
   ];
 
   const toggleService = (svc: string) => {
@@ -205,7 +205,7 @@ export default function ContactSection() {
                       setSubmitted(false);
                       setFormData({ name: "", email: "", website: "", details: "" });
                       setSelectedServices(["Web Development"]);
-                      setBudget("$3k - $7k");
+                      setBudget("₹50k - ₹1.5 Lakh");
                       setSubmitError("");
                     }}
                     className="mt-6 px-6 py-2.5 rounded-full bg-[#1c1815] border border-[#facc15]/40 text-xs font-mono text-[#faf7f2] hover:bg-[#2b180d]"
@@ -325,7 +325,7 @@ export default function ContactSection() {
                       onChange={(e) =>
                         setFormData({ ...formData, details: e.target.value })
                       }
-                      placeholder="We need a modern Next.js 3D web app and want to scale our Meta ad spend to $10k/month..."
+                      placeholder="We need a modern Next.js 3D web app and want to scale our Meta ad spend to ₹1,00,000/month..."
                       className="w-full px-4 py-3 rounded-xl bg-[#1c1815] border border-[#2e2620] text-sm text-[#faf7f2] placeholder-[#78716c] focus:outline-none focus:border-[#facc15] transition-colors resize-none"
                     />
                   </div>

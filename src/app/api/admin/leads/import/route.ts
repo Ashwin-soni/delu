@@ -79,7 +79,7 @@ export async function POST(request: Request) {
         row["budget"] ||
         row["Deal Value"] ||
         row["Est. Value"] ||
-        "$3k - $7k";
+        "₹50k - ₹1.5 Lakh";
 
       const details =
         row["Details"] ||
@@ -115,7 +115,13 @@ export async function POST(request: Request) {
         "";
 
       const estimatedValue =
-        Number(row["EstimatedValue"] || row["Est. Value ($)"] || row["Value"] || row["Amount"]) || 5000;
+        Number(
+          row["EstimatedValue"] ||
+            row["Est. Value (₹)"] ||
+            row["Est. Value ($)"] ||
+            row["Value"] ||
+            row["Amount"]
+        ) || 50000;
 
       try {
         await saveLead({

@@ -133,7 +133,7 @@ export default function AdminDashboardPage() {
       email: lead.email,
       phone: lead.phone,
       services: lead.services,
-      contractValue: lead.estimatedValue || 8000,
+      contractValue: lead.estimatedValue || 100000,
       leadDeveloper: "Both",
       status: "active",
       progress: 10,

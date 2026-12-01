@@ -61,7 +61,7 @@ export async function POST(request: Request) {
     const newTransaction = await saveTransaction({
       type,
       amount: Number(amount),
-      currency: currency || "USD",
+      currency: currency || "INR",
       category: category || (type === "inflow" ? "Client Project Payment" : "Operational Expense"),
       title,
       clientOrVendor: clientOrVendor || (type === "inflow" ? "Client" : "Vendor"),

@@ -36,8 +36,8 @@ export default function CashFlowTab({ transactions, summary, onRefresh }: CashFl
 
   // Form State
   const [formType, setFormType] = useState<"inflow" | "outflow">("inflow");
-  const [amount, setAmount] = useState<number>(1000);
-  const [currency, setCurrency] = useState<"USD" | "INR">("USD");
+  const [amount, setAmount] = useState<number>(25000);
+  const [currency, setCurrency] = useState<"USD" | "INR">("INR");
   const [category, setCategory] = useState("Client Project Payment");
   const [title, setTitle] = useState("");
   const [clientOrVendor, setClientOrVendor] = useState("");
@@ -126,7 +126,7 @@ export default function CashFlowTab({ transactions, summary, onRefresh }: CashFl
             <span>Total Inflow (Revenue)</span>
           </div>
           <div className="text-2xl font-black text-emerald-400 mt-1">
-            +${summary.totalInflow.toLocaleString()}
+            +₹{summary.totalInflow.toLocaleString("en-IN")}
           </div>
         </div>
 
@@ -137,7 +137,7 @@ export default function CashFlowTab({ transactions, summary, onRefresh }: CashFl
             <span>Total Outflow (Expenses)</span>
           </div>
           <div className="text-2xl font-black text-red-400 mt-1">
-            -${summary.totalOutflow.toLocaleString()}
+            -₹{summary.totalOutflow.toLocaleString("en-IN")}
           </div>
         </div>
 
@@ -148,7 +148,7 @@ export default function CashFlowTab({ transactions, summary, onRefresh }: CashFl
             <span>Net Cash Margin</span>
           </div>
           <div className={`text-2xl font-black mt-1 ${summary.netProfit >= 0 ? "text-[#facc15]" : "text-red-400"}`}>
-            ${summary.netProfit.toLocaleString()}
+            ₹{summary.netProfit.toLocaleString("en-IN")}
           </div>
         </div>
 
@@ -159,7 +159,7 @@ export default function CashFlowTab({ transactions, summary, onRefresh }: CashFl
             <span>Pending Receivables</span>
           </div>
           <div className="text-2xl font-black text-[#faf7f2] mt-1">
-            ${summary.pendingReceivables.toLocaleString()}
+            ₹{summary.pendingReceivables.toLocaleString("en-IN")}
           </div>
         </div>
       </div>
@@ -373,8 +373,8 @@ export default function CashFlowTab({ transactions, summary, onRefresh }: CashFl
                     onChange={(e) => setCurrency(e.target.value as "USD" | "INR")}
                     className="w-full px-3 py-2.5 rounded-xl bg-[#1c1815] border border-[#2e2620] text-xs text-[#faf7f2]"
                   >
-                    <option value="USD">USD ($)</option>
                     <option value="INR">INR (₹)</option>
+                    <option value="USD">USD ($)</option>
                   </select>
                 </div>
               </div>

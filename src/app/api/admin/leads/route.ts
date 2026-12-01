@@ -32,7 +32,7 @@ export async function POST(request: Request) {
       phone: phone || "",
       website: website || "",
       services: Array.isArray(services) && services.length > 0 ? services : ["Web Development"],
-      budget: budget || "$3k - $7k",
+      budget: budget || "₹50k - ₹1.5 Lakh",
       details: details || "",
       status: status || "new",
       estimatedValue: Number(estimatedValue) || 0,

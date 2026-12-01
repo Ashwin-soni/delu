@@ -44,7 +44,7 @@ export default function ClientsTab({
     email: initialNewClientData?.email || "",
     phone: initialNewClientData?.phone || "",
     services: initialNewClientData?.services || ["Web Development"],
-    contractValue: initialNewClientData?.contractValue || 10000,
+    contractValue: initialNewClientData?.contractValue || 100000,
     retainerMonthly: initialNewClientData?.retainerMonthly || 0,
     leadDeveloper: initialNewClientData?.leadDeveloper || "Both",
     startDate: initialNewClientData?.startDate || new Date().toISOString().split("T")[0],
@@ -157,13 +157,13 @@ export default function ClientsTab({
         <div className="p-4 rounded-2xl bg-[#14110f] border border-[#2e2620]">
           <div className="text-xs text-[#a8a29e] font-mono">Total Contracts</div>
           <div className="text-2xl font-black text-[#facc15] mt-0.5">
-            ${totalContractValue.toLocaleString()}
+            ₹{totalContractValue.toLocaleString("en-IN")}
           </div>
         </div>
         <div className="p-4 rounded-2xl bg-[#14110f] border border-[#2e2620]">
           <div className="text-xs text-[#a8a29e] font-mono">Monthly Retainers</div>
           <div className="text-2xl font-black text-emerald-400 mt-0.5">
-            ${totalMonthlyRetainers.toLocaleString()}
+            ₹{totalMonthlyRetainers.toLocaleString("en-IN")}
             <span className="text-xs font-mono font-normal text-[#a8a29e]">/mo</span>
           </div>
         </div>
@@ -240,13 +240,13 @@ export default function ClientsTab({
                   <div>
                     <div className="text-[10px] font-mono text-[#a8a29e]">Contract Value</div>
                     <div className="text-sm font-black text-[#facc15] font-mono">
-                      ${client.contractValue.toLocaleString()}
+                      ₹{client.contractValue.toLocaleString("en-IN")}
                     </div>
                   </div>
                   <div>
                     <div className="text-[10px] font-mono text-[#a8a29e]">Monthly Retainer</div>
                     <div className="text-sm font-black text-emerald-400 font-mono">
-                      {client.retainerMonthly ? `$${client.retainerMonthly.toLocaleString()}/mo` : "None"}
+                      {client.retainerMonthly ? `₹${client.retainerMonthly.toLocaleString("en-IN")}/mo` : "None"}
                     </div>
                   </div>
                 </div>
@@ -455,7 +455,7 @@ export default function ClientsTab({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-mono uppercase text-[#a8a29e] mb-1">
-                    Contract Value ($)
+                    Contract Value (₹)
                   </label>
                   <input
                     type="number"
@@ -466,7 +466,7 @@ export default function ClientsTab({
                 </div>
                 <div>
                   <label className="block text-xs font-mono uppercase text-[#a8a29e] mb-1">
-                    Monthly Retainer ($)
+                    Monthly Retainer (₹)
                   </label>
                   <input
                     type="number"

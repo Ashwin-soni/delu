@@ -56,13 +56,13 @@ export default function SettingsTab({ settings, onRefresh }: SettingsTabProps) {
     var data = JSON.parse(e.postData.contents);
     
     if (sheet.getLastRow() === 0) {
-      sheet.appendRow(["Lead ID", "Date", "Name", "Email", "Phone", "Website", "Services", "Budget", "Status", "Est. Value ($)", "Source", "Notes"]);
+      sheet.appendRow(["Lead ID", "Date", "Name", "Email", "Phone", "Website", "Services", "Budget", "Status", "Est. Value (₹)", "Source", "Notes"]);
       sheet.getRange(1, 1, 1, 12).setFontWeight("bold").setBackground("#facc15").setFontColor("#0c0a09");
     }
 
     if (data.action === "sync_leads" && data.leads) {
       sheet.clearContents();
-      sheet.appendRow(["Lead ID", "Date", "Name", "Email", "Phone", "Website", "Services", "Budget", "Status", "Est. Value ($)", "Source", "Notes"]);
+      sheet.appendRow(["Lead ID", "Date", "Name", "Email", "Phone", "Website", "Services", "Budget", "Status", "Est. Value (₹)", "Source", "Notes"]);
       sheet.getRange(1, 1, 1, 12).setFontWeight("bold").setBackground("#facc15").setFontColor("#0c0a09");
       
       data.leads.forEach(function(l) {

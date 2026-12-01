@@ -69,7 +69,7 @@ export async function POST(request: Request) {
       taxAmount: taxAmount ?? calculatedTax,
       discount: discount || 0,
       total: total ?? calculatedTotal,
-      currency: currency || "USD",
+      currency: currency || "INR",
       status: status || "draft",
       paymentInstructions: paymentInstructions || "Wire transfer to Delulogic Business Account / UPI: delulogic@icici",
       notes: notes || "",

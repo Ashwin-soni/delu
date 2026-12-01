@@ -117,7 +117,7 @@ export default function HeroSection() {
             <div className="text-xs sm:text-sm text-[#a8a29e] mt-1">Next.js &amp; 3D Stack</div>
           </div>
           <div className="p-4 rounded-2xl bg-[#14110f]/70 border border-[#2e2620] backdrop-blur-md">
-            <div className="font-mono text-2xl sm:text-3xl font-black text-[#facc15]">$2.4M+</div>
+            <div className="font-mono text-2xl sm:text-3xl font-black text-[#facc15]">₹2 Cr+</div>
             <div className="text-xs sm:text-sm text-[#a8a29e] mt-1">Client Pipeline Value</div>
           </div>
           <div className="p-4 rounded-2xl bg-[#14110f]/70 border border-[#2e2620] backdrop-blur-md">
