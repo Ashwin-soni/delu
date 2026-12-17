@@ -1,18 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
-  FileText,
   Plus,
   Printer,
-  CheckCircle,
-  Clock,
-  AlertCircle,
   Trash2,
-  Eye,
-  DollarSign,
-  Download,
-  Share2,
+  Edit2,
+  FileCheck2,
+  AlertCircle,
 } from "lucide-react";
 import { Invoice, InvoiceItem, Client } from "@/lib/db";
 
@@ -22,6 +17,7 @@ interface InvoicesTabProps {
   onRefresh: () => Promise<void>;
   prefilledClient?: Client | null;
   onClearPrefilledClient?: () => void;
+  defaultPaymentInstructions?: string;
 }
 
 export default function InvoicesTab({
@@ -30,12 +26,15 @@ export default function InvoicesTab({
   onRefresh,
   prefilledClient,
   onClearPrefilledClient,
+  defaultPaymentInstructions = "Wire transfer to Delulogic Business Account / UPI: delulogic@icici",
 }: InvoicesTabProps) {
   const [filterType, setFilterType] = useState<string>("all");
-  const [isCreateModalOpen, setIsCreateModalOpen] = useState(!!prefilledClient);
+  const [isFormModalOpen, setIsFormModalOpen] = useState(!!prefilledClient);
+  const [editingInvoiceId, setEditingInvoiceId] = useState<string | null>(null);
   const [previewInvoice, setPreviewInvoice] = useState<Invoice | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
-  // Invoice creation form state
+  // Invoice creation/editing form state
   const [formType, setFormType] = useState<"invoice" | "quotation">("invoice");
   const [clientName, setClientName] = useState(prefilledClient?.name || "");
   const [clientEmail, setClientEmail] = useState(prefilledClient?.email || "");
@@ -48,9 +47,7 @@ export default function InvoicesTab({
   );
   const [taxPercent, setTaxPercent] = useState<number>(0);
   const [discount, setDiscount] = useState<number>(0);
-  const [paymentInstructions, setPaymentInstructions] = useState(
-    "Wire transfer to Delulogic Business Account / UPI: delulogic@icici"
-  );
+  const [paymentInstructions, setPaymentInstructions] = useState(defaultPaymentInstructions);
   const [notes, setNotes] = useState("Thank you for scaling with Delulogic!");
 
   const [items, setItems] = useState<InvoiceItem[]>([
@@ -65,7 +62,90 @@ export default function InvoicesTab({
 
   const [saving, setSaving] = useState(false);
 
-  // Auto-fill from client selection
+  const resetFormToDefaults = () => {
+    setEditingInvoiceId(null);
+    setFormType("invoice");
+    setClientName("");
+    setClientEmail("");
+    setClientBrand("");
+    setClientId("");
+    setCurrency("INR");
+    setIssueDate(new Date().toISOString().split("T")[0]);
+    setDueDate(new Date(Date.now() + 86400000 * 14).toISOString().split("T")[0]);
+    setTaxPercent(0);
+    setDiscount(0);
+    setPaymentInstructions(defaultPaymentInstructions);
+    setNotes("Thank you for scaling with Delulogic!");
+    setItems([
+      {
+        id: "item_1",
+        description: "High-Performance Next.js 15 Web Application & Three.js 3D Setup",
+        quantity: 1,
+        rate: 75000,
+        amount: 75000,
+      },
+    ]);
+  };
+
+  useEffect(() => {
+    if (prefilledClient) {
+      setEditingInvoiceId(null);
+      setFormType("invoice");
+      setClientId(prefilledClient._id);
+      setClientName(prefilledClient.name);
+      setClientEmail(prefilledClient.email);
+      setClientBrand(prefilledClient.brand);
+      setCurrency("INR");
+      setPaymentInstructions(defaultPaymentInstructions);
+      setItems([
+        {
+          id: "item_1",
+          description: `${prefilledClient.services.join(" + ")} (${prefilledClient.brand})`,
+          quantity: 1,
+          rate: prefilledClient.contractValue || 75000,
+          amount: prefilledClient.contractValue || 75000,
+        },
+      ]);
+      setActionError(null);
+      setIsFormModalOpen(true);
+    }
+  }, [prefilledClient, defaultPaymentInstructions]);
+
+  const openCreateModal = () => {
+    resetFormToDefaults();
+    setActionError(null);
+    setIsFormModalOpen(true);
+  };
+
+  const openEditModal = (inv: Invoice) => {
+    setEditingInvoiceId(inv._id);
+    setFormType(inv.type);
+    setClientId(inv.clientId || "");
+    setClientName(inv.clientName);
+    setClientEmail(inv.clientEmail);
+    setClientBrand(inv.clientBrand || "");
+    setCurrency(inv.currency || "INR");
+    setIssueDate(inv.issueDate);
+    setDueDate(inv.dueDate);
+    setTaxPercent(inv.taxPercent || 0);
+    setDiscount(inv.discount || 0);
+    setPaymentInstructions(inv.paymentInstructions || defaultPaymentInstructions);
+    setNotes(inv.notes || "");
+    setItems(
+      inv.items && inv.items.length > 0
+        ? inv.items
+        : [{ id: "item_1", description: "", quantity: 1, rate: 0, amount: 0 }]
+    );
+    setActionError(null);
+    setIsFormModalOpen(true);
+  };
+
+  const closeModal = () => {
+    setIsFormModalOpen(false);
+    setEditingInvoiceId(null);
+    if (onClearPrefilledClient) onClearPrefilledClient();
+  };
+
   const handleSelectClient = (cId: string) => {
     setClientId(cId);
     const selected = clients.find((c) => c._id === cId);
@@ -111,69 +191,135 @@ export default function InvoicesTab({
   };
 
   const subtotal = items.reduce((acc, i) => acc + (i.amount || 0), 0);
-  const taxAmount = ((subtotal - discount) * taxPercent) / 100;
-  const grandTotal = subtotal - discount + taxAmount;
+  const taxAmount = Math.max(0, subtotal - discount) * (taxPercent / 100);
+  const grandTotal = Math.max(0, subtotal - discount) + taxAmount;
 
-  const handleCreateInvoice = async (e: React.FormEvent) => {
+  const handleSaveInvoice = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
+    setActionError(null);
+
     try {
+      const payload = {
+        type: formType,
+        clientId: clientId || undefined,
+        clientName,
+        clientEmail,
+        clientBrand,
+        issueDate,
+        dueDate,
+        items,
+        subtotal,
+        taxPercent,
+        taxAmount,
+        discount,
+        total: grandTotal,
+        currency,
+        paymentInstructions,
+        notes,
+      };
+
       const res = await fetch("/api/admin/invoices", {
-        method: "POST",
+        method: editingInvoiceId ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          type: formType,
-          clientId: clientId || undefined,
-          clientName,
-          clientEmail,
-          clientBrand,
-          issueDate,
-          dueDate,
-          items,
-          subtotal,
-          taxPercent,
-          taxAmount,
-          discount,
-          total: grandTotal,
-          currency,
-          status: formType === "quotation" ? "sent" : "sent",
-          paymentInstructions,
-          notes,
-        }),
+        body: JSON.stringify(
+          editingInvoiceId
+            ? { id: editingInvoiceId, ...payload }
+            : { ...payload, status: "sent" }
+        ),
       });
 
-      if (res.ok) {
-        setIsCreateModalOpen(false);
-        if (onClearPrefilledClient) onClearPrefilledClient();
-        await onRefresh();
+      const data = await res.json();
+      if (!res.ok) {
+        setActionError(data.error || "Failed to save document.");
+        return;
       }
-    } catch (err) {
-      console.error("Create invoice error:", err);
+
+      closeModal();
+      await onRefresh();
+    } catch {
+      setActionError("Network error while saving document.");
     } finally {
       setSaving(false);
     }
   };
 
-  const handleStatusChange = async (id: string, newStatus: Invoice["status"]) => {
+  const handleConvertQuotationToInvoice = async (quote: Invoice) => {
+    setActionError(null);
     try {
+      const res = await fetch("/api/admin/invoices", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "invoice",
+          clientId: quote.clientId,
+          clientName: quote.clientName,
+          clientEmail: quote.clientEmail,
+          clientBrand: quote.clientBrand,
+          issueDate: new Date().toISOString().split("T")[0],
+          dueDate: new Date(Date.now() + 86400000 * 14).toISOString().split("T")[0],
+          items: quote.items,
+          subtotal: quote.subtotal,
+          taxPercent: quote.taxPercent,
+          taxAmount: quote.taxAmount,
+          discount: quote.discount,
+          total: quote.total,
+          currency: quote.currency || "INR",
+          status: "sent",
+          paymentInstructions: quote.paymentInstructions || defaultPaymentInstructions,
+          notes: quote.notes || `Converted from Quotation ${quote.invoiceNumber}`,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setActionError(data.error || "Failed to convert quotation.");
+        return;
+      }
       await fetch("/api/admin/invoices", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: quote._id, status: "accepted" }),
+      });
+      await onRefresh();
+    } catch {
+      setActionError("Network error while converting quotation.");
+    }
+  };
+
+  const handleStatusChange = async (id: string, newStatus: Invoice["status"]) => {
+    setActionError(null);
+    try {
+      const res = await fetch("/api/admin/invoices", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id, status: newStatus }),
       });
+      const data = await res.json();
+      if (!res.ok) {
+        setActionError(data.error || "Failed to update status.");
+        return;
+      }
       await onRefresh();
-    } catch (err) {
-      console.error("Status update error:", err);
+    } catch {
+      setActionError("Network error while updating status.");
     }
   };
 
   const handleDeleteInvoice = async (id: string) => {
     if (!confirm("Are you sure you want to delete this document?")) return;
+    setActionError(null);
     try {
-      await fetch(`/api/admin/invoices?id=${id}`, { method: "DELETE" });
+      const res = await fetch(`/api/admin/invoices?id=${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setActionError(data.error || "Failed to delete document.");
+        return;
+      }
       await onRefresh();
-    } catch (err) {
-      console.error("Delete invoice error:", err);
+    } catch {
+      setActionError("Network error while deleting document.");
     }
   };
 
@@ -197,6 +343,8 @@ export default function InvoicesTab({
   const totalPending = invoices
     .filter((inv) => inv.type === "invoice" && inv.status !== "paid")
     .reduce((acc, inv) => acc + inv.total, 0);
+
+  const formatSymbol = (curr?: string) => (curr === "USD" ? "$" : "₹");
 
   return (
     <div className="space-y-6">
@@ -228,7 +376,6 @@ export default function InvoicesTab({
 
       {/* Action Header */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-        {/* Filter Pills */}
         <div className="flex items-center gap-1.5 overflow-x-auto text-xs font-mono">
           {[
             { label: "All", value: "all" },
@@ -253,13 +400,20 @@ export default function InvoicesTab({
 
         <button
           type="button"
-          onClick={() => setIsCreateModalOpen(true)}
+          onClick={openCreateModal}
           className="px-4 py-2.5 rounded-xl bg-[#facc15] text-[#0c0a09] font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 hover:bg-[#fef08a] transition-all"
         >
           <Plus className="w-4 h-4" />
           <span>New Invoice / Quotation</span>
         </button>
       </div>
+
+      {actionError && (
+        <div className="p-3 rounded-xl bg-red-950/60 border border-red-500/40 text-red-200 text-xs font-mono flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>{actionError}</span>
+        </div>
+      )}
 
       {/* Invoices List */}
       <div className="space-y-3">
@@ -273,9 +427,8 @@ export default function InvoicesTab({
               key={inv._id}
               className="p-5 rounded-2xl bg-[#14110f] border border-[#2e2620] hover:border-[#facc15]/30 transition-all flex flex-col md:flex-row md:items-center justify-between gap-4"
             >
-              {/* Left Column */}
               <div className="space-y-1.5 flex-1">
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <span className="font-mono font-black text-sm text-[#facc15]">
                     {inv.invoiceNumber}
                   </span>
@@ -311,18 +464,16 @@ export default function InvoicesTab({
                 </div>
               </div>
 
-              {/* Right Column: Amount & Actions */}
-              <div className="flex items-center justify-between md:justify-end gap-4 pt-3 md:pt-0 border-t md:border-t-0 border-[#2e2620]">
+              <div className="flex flex-wrap items-center justify-between md:justify-end gap-3 pt-3 md:pt-0 border-t md:border-t-0 border-[#2e2620]">
                 <div className="text-left md:text-right">
                   <div className="text-xs text-[#a8a29e] font-mono">Total Amount</div>
                   <div className="text-xl font-black text-[#faf7f2] font-mono">
-                    {inv.currency === "INR" ? "₹" : "$"}
-                    {inv.total.toLocaleString()}
+                    {formatSymbol(inv.currency)}
+                    {inv.total.toLocaleString("en-IN")}
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1.5">
-                  {/* Status Toggle */}
+                <div className="flex items-center gap-1.5 flex-wrap">
                   <select
                     value={inv.status}
                     onChange={(e) => handleStatusChange(inv._id, e.target.value as Invoice["status"])}
@@ -334,6 +485,27 @@ export default function InvoicesTab({
                     <option value="accepted">Accepted</option>
                     <option value="overdue">Overdue</option>
                   </select>
+
+                  {inv.type === "quotation" && (
+                    <button
+                      type="button"
+                      onClick={() => handleConvertQuotationToInvoice(inv)}
+                      className="px-2.5 py-1.5 rounded-xl bg-[#1c1815] border border-[#facc15]/30 text-[11px] font-mono text-[#fef08a] hover:bg-[#facc15] hover:text-[#0c0a09] transition-all flex items-center gap-1"
+                      title="Convert Quotation to Tax Invoice"
+                    >
+                      <FileCheck2 className="w-3.5 h-3.5" />
+                      <span>To Invoice</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => openEditModal(inv)}
+                    className="p-2 rounded-xl bg-[#1c1815] border border-[#2e2620] text-[#a8a29e] hover:text-[#facc15] hover:border-[#facc15]/40 transition-all"
+                    title="Edit Invoice / Quote"
+                  >
+                    <Edit2 className="w-4 h-4" />
+                  </button>
 
                   <button
                     type="button"
@@ -359,26 +531,27 @@ export default function InvoicesTab({
         )}
       </div>
 
-      {/* Create Invoice / Quotation Modal */}
-      {isCreateModalOpen && (
+      {/* Create / Edit Invoice / Quotation Modal */}
+      {isFormModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm overflow-y-auto">
           <div className="relative w-full max-w-2xl rounded-3xl bg-[#14110f] border border-[#facc15]/30 p-6 sm:p-8 shadow-2xl my-8 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-4 border-b border-[#2e2620]">
               <h3 className="text-xl font-bold text-[#faf7f2]">
-                Create {formType === "quotation" ? "Quotation" : "Tax Invoice"}
+                {editingInvoiceId ? "Edit" : "Create"}{" "}
+                {formType === "quotation" ? "Quotation" : "Tax Invoice"}
               </h3>
-              <button
-                onClick={() => {
-                  setIsCreateModalOpen(false);
-                  if (onClearPrefilledClient) onClearPrefilledClient();
-                }}
-                className="p-2 text-[#a8a29e] hover:text-[#faf7f2]"
-              >
+              <button onClick={closeModal} className="p-2 text-[#a8a29e] hover:text-[#faf7f2]">
                 &times;
               </button>
             </div>
 
-            <form onSubmit={handleCreateInvoice} className="mt-5 space-y-4">
+            <form onSubmit={handleSaveInvoice} className="mt-5 space-y-4">
+              {actionError && (
+                <div className="p-2.5 rounded-xl bg-red-950/60 border border-red-500/40 text-red-200 text-xs font-mono">
+                  {actionError}
+                </div>
+              )}
+
               {/* Type Switcher */}
               <div className="grid grid-cols-2 gap-2">
                 <button
@@ -405,7 +578,6 @@ export default function InvoicesTab({
                 </button>
               </div>
 
-              {/* Client Auto-select */}
               {clients.length > 0 && (
                 <div>
                   <label className="block text-xs font-mono uppercase text-[#a8a29e] mb-1">
@@ -522,7 +694,7 @@ export default function InvoicesTab({
                 </div>
 
                 <div className="space-y-2">
-                  {items.map((item, idx) => (
+                  {items.map((item) => (
                     <div key={item.id} className="flex gap-2 items-center">
                       <input
                         type="text"
@@ -537,7 +709,7 @@ export default function InvoicesTab({
                         min="1"
                         value={item.quantity}
                         onChange={(e) => updateItem(item.id, "quantity", Number(e.target.value))}
-                        className="w-16 px-2 py-2 rounded-xl bg-[#1c1815] border border-[#2e2620] text-xs text-[#faf7f2] text-center"
+                        className="w-14 px-2 py-2 rounded-xl bg-[#1c1815] border border-[#2e2620] text-xs text-[#faf7f2] text-center"
                         title="Quantity"
                       />
                       <input
@@ -548,8 +720,8 @@ export default function InvoicesTab({
                         placeholder="Rate"
                       />
                       <div className="w-24 text-right font-mono text-xs font-bold text-[#facc15]">
-                        {currency === "INR" ? "₹" : "$"}
-                        {item.amount.toLocaleString()}
+                        {formatSymbol(currency)}
+                        {item.amount.toLocaleString("en-IN")}
                       </div>
                       {items.length > 1 && (
                         <button
@@ -580,7 +752,7 @@ export default function InvoicesTab({
                 </div>
                 <div>
                   <label className="block text-xs font-mono uppercase text-[#a8a29e] mb-1">
-                    Discount ({currency === "INR" ? "₹" : "$"})
+                    Discount ({formatSymbol(currency)})
                   </label>
                   <input
                     type="number"
@@ -591,19 +763,43 @@ export default function InvoicesTab({
                 </div>
               </div>
 
+              <div>
+                <label className="block text-xs font-mono uppercase text-[#a8a29e] mb-1">
+                  Payment Instructions / Bank &amp; UPI
+                </label>
+                <input
+                  type="text"
+                  value={paymentInstructions}
+                  onChange={(e) => setPaymentInstructions(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-[#1c1815] border border-[#2e2620] text-xs text-[#faf7f2]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-mono uppercase text-[#a8a29e] mb-1">
+                  Notes / Terms
+                </label>
+                <input
+                  type="text"
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-[#1c1815] border border-[#2e2620] text-xs text-[#faf7f2]"
+                />
+              </div>
+
               {/* Total Summary */}
               <div className="p-3 rounded-xl bg-[#1c1815] border border-[#2e2620] flex justify-between items-center text-sm font-mono">
                 <span className="text-[#a8a29e]">Calculated Total:</span>
                 <span className="text-xl font-black text-[#facc15]">
-                  {currency === "INR" ? "₹" : "$"}
-                  {grandTotal.toLocaleString()}
+                  {formatSymbol(currency)}
+                  {grandTotal.toLocaleString("en-IN")}
                 </span>
               </div>
 
               <div className="pt-2 flex justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => setIsCreateModalOpen(false)}
+                  onClick={closeModal}
                   className="px-4 py-2 rounded-full bg-[#1c1815] text-xs font-mono text-[#a8a29e]"
                 >
                   Cancel
@@ -611,9 +807,13 @@ export default function InvoicesTab({
                 <button
                   type="submit"
                   disabled={saving}
-                  className="px-6 py-2 rounded-full bg-[#facc15] text-[#0c0a09] font-bold text-xs uppercase"
+                  className="px-6 py-2 rounded-full bg-[#facc15] text-[#0c0a09] font-bold text-xs uppercase disabled:opacity-50"
                 >
-                  {saving ? "Generating..." : "Generate & Save Document"}
+                  {saving
+                    ? "Saving..."
+                    : editingInvoiceId
+                    ? "Update Document"
+                    : "Generate & Save Document"}
                 </button>
               </div>
             </form>
@@ -625,7 +825,6 @@ export default function InvoicesTab({
       {previewInvoice && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/90 backdrop-blur-md overflow-y-auto">
           <div className="relative w-full max-w-3xl rounded-3xl bg-[#0c0a09] border border-[#facc15]/40 p-6 sm:p-10 shadow-2xl my-8 print:p-0 print:border-none print:shadow-none print:bg-white print:text-black">
-            {/* Action Bar (hidden on print) */}
             <div className="flex items-center justify-between pb-6 border-b border-[#2e2620] print:hidden">
               <div className="flex items-center gap-2">
                 <span className="text-sm font-mono text-[#facc15] font-bold">
@@ -650,9 +849,7 @@ export default function InvoicesTab({
               </div>
             </div>
 
-            {/* Document Body */}
             <div className="mt-8 space-y-8 text-[#faf7f2] print:text-black">
-              {/* Top Row: Delulogic Brand + Document title */}
               <div className="flex justify-between items-start">
                 <div>
                   <div className="flex items-center gap-2">
@@ -685,7 +882,6 @@ export default function InvoicesTab({
                 </div>
               </div>
 
-              {/* Bill To */}
               <div className="p-4 rounded-2xl bg-[#14110f] border border-[#2e2620] print:border-gray-300 print:bg-gray-50">
                 <div className="text-xs font-mono uppercase text-[#facc15] print:text-amber-700 font-bold mb-1">
                   Billed To / Client
@@ -695,7 +891,6 @@ export default function InvoicesTab({
                 <div className="text-xs text-[#a8a29e] print:text-gray-600">{previewInvoice.clientEmail}</div>
               </div>
 
-              {/* Items Table */}
               <div className="border border-[#2e2620] print:border-gray-300 rounded-2xl overflow-hidden">
                 <table className="w-full text-left text-xs font-mono">
                   <thead className="bg-[#14110f] print:bg-gray-100 text-[#facc15] print:text-black border-b border-[#2e2620] print:border-gray-300">
@@ -712,12 +907,12 @@ export default function InvoicesTab({
                         <td className="p-3 font-medium">{item.description}</td>
                         <td className="p-3 text-center text-[#a8a29e] print:text-gray-700">{item.quantity}</td>
                         <td className="p-3 text-right text-[#a8a29e] print:text-gray-700">
-                          {previewInvoice.currency === "INR" ? "₹" : "$"}
-                          {item.rate.toLocaleString()}
+                          {formatSymbol(previewInvoice.currency)}
+                          {item.rate.toLocaleString("en-IN")}
                         </td>
                         <td className="p-3 text-right font-bold text-[#faf7f2] print:text-black">
-                          {previewInvoice.currency === "INR" ? "₹" : "$"}
-                          {item.amount.toLocaleString()}
+                          {formatSymbol(previewInvoice.currency)}
+                          {item.amount.toLocaleString("en-IN")}
                         </td>
                       </tr>
                     ))}
@@ -725,22 +920,21 @@ export default function InvoicesTab({
                 </table>
               </div>
 
-              {/* Totals */}
               <div className="flex justify-end">
                 <div className="w-64 space-y-1.5 text-xs font-mono">
                   <div className="flex justify-between text-[#a8a29e] print:text-gray-600">
                     <span>Subtotal:</span>
                     <span>
-                      {previewInvoice.currency === "INR" ? "₹" : "$"}
-                      {previewInvoice.subtotal.toLocaleString()}
+                      {formatSymbol(previewInvoice.currency)}
+                      {previewInvoice.subtotal.toLocaleString("en-IN")}
                     </span>
                   </div>
                   {previewInvoice.discount > 0 && (
                     <div className="flex justify-between text-emerald-400 print:text-emerald-700">
                       <span>Discount:</span>
                       <span>
-                        -{previewInvoice.currency === "INR" ? "₹" : "$"}
-                        {previewInvoice.discount.toLocaleString()}
+                        -{formatSymbol(previewInvoice.currency)}
+                        {previewInvoice.discount.toLocaleString("en-IN")}
                       </span>
                     </div>
                   )}
@@ -748,22 +942,21 @@ export default function InvoicesTab({
                     <div className="flex justify-between text-[#a8a29e] print:text-gray-600">
                       <span>Tax / GST ({previewInvoice.taxPercent}%):</span>
                       <span>
-                        +{previewInvoice.currency === "INR" ? "₹" : "$"}
-                        {previewInvoice.taxAmount.toLocaleString()}
+                        +{formatSymbol(previewInvoice.currency)}
+                        {previewInvoice.taxAmount.toLocaleString("en-IN")}
                       </span>
                     </div>
                   )}
                   <div className="pt-2 border-t border-[#2e2620] print:border-gray-300 flex justify-between text-base font-black text-[#facc15] print:text-black">
                     <span>Total Due:</span>
                     <span>
-                      {previewInvoice.currency === "INR" ? "₹" : "$"}
-                      {previewInvoice.total.toLocaleString()}
+                      {formatSymbol(previewInvoice.currency)}
+                      {previewInvoice.total.toLocaleString("en-IN")}
                     </span>
                   </div>
                 </div>
               </div>
 
-              {/* Payment Instructions */}
               <div className="p-4 rounded-2xl bg-[#14110f] border border-[#2e2620] print:border-gray-300 print:bg-gray-50 text-xs font-mono space-y-1">
                 <div className="text-[#facc15] print:text-amber-800 font-bold uppercase">
                   Payment Instructions &amp; Bank Details:
@@ -772,14 +965,18 @@ export default function InvoicesTab({
                 <div className="text-[#a8a29e] print:text-gray-600 pt-1">{previewInvoice.notes}</div>
               </div>
 
-              {/* Signature stamp */}
               <div className="flex justify-between items-end pt-4 border-t border-[#2e2620] print:border-gray-300 text-xs font-mono text-[#a8a29e] print:text-gray-600">
                 <div>
                   <p>Ashwin Soni &bull; Anirudh Soni</p>
                   <p>Founders, Delulogic</p>
                 </div>
                 <div className="text-right">
-                  <p>Status: <span className="uppercase font-bold text-[#facc15] print:text-black">{previewInvoice.status}</span></p>
+                  <p>
+                    Status:{" "}
+                    <span className="uppercase font-bold text-[#facc15] print:text-black">
+                      {previewInvoice.status}
+                    </span>
+                  </p>
                 </div>
               </div>
             </div>

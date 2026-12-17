@@ -1,21 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
-  Users,
   Plus,
-  Briefcase,
-  DollarSign,
-  Calendar,
   ExternalLink,
   Receipt,
   Trash2,
   Edit2,
-  CheckCircle,
-  Clock,
-  Layers,
-  Sparkles,
   Link as LinkIcon,
+  AlertCircle,
 } from "lucide-react";
 import { Client } from "@/lib/db";
 
@@ -23,8 +16,35 @@ interface ClientsTabProps {
   clients: Client[];
   onRefresh: () => Promise<void>;
   onCreateInvoiceForClient: (client: Client) => void;
-  initialNewClientData?: Partial<Client> | null;
+  initialNewClientData?: (Partial<Client> & { leadId?: string }) | null;
   onClearInitialClientData?: () => void;
+}
+
+const AVAILABLE_SERVICES = [
+  "Web Development",
+  "Meta Ads (IG & FB)",
+  "Google Ads (Search & PMax)",
+  "Social Media Strategy",
+  "Full Growth Suite (Web + Ads)",
+];
+
+function createEmptyClientForm(): Partial<Client> & { leadId?: string } {
+  return {
+    name: "",
+    brand: "",
+    email: "",
+    phone: "",
+    services: ["Web Development"],
+    contractValue: 100000,
+    retainerMonthly: 0,
+    leadDeveloper: "Both",
+    startDate: new Date().toISOString().split("T")[0],
+    deadline: "",
+    status: "active",
+    progress: 10,
+    notes: "",
+    links: { liveSite: "", figma: "", drive: "" },
+  };
 }
 
 export default function ClientsTab({
@@ -34,36 +54,69 @@ export default function ClientsTab({
   initialNewClientData,
   onClearInitialClientData,
 }: ClientsTabProps) {
-  const [isAddModalOpen, setIsAddModalOpen] = useState(!!initialNewClientData);
+  const [isFormModalOpen, setIsFormModalOpen] = useState(!!initialNewClientData);
+  const [editingClientId, setEditingClientId] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
   const [developerFilter, setDeveloperFilter] = useState<string>("all");
+  const [actionError, setActionError] = useState<string | null>(null);
 
-  const [formData, setFormData] = useState<Partial<Client>>({
-    name: initialNewClientData?.name || "",
-    brand: initialNewClientData?.brand || "",
-    email: initialNewClientData?.email || "",
-    phone: initialNewClientData?.phone || "",
-    services: initialNewClientData?.services || ["Web Development"],
-    contractValue: initialNewClientData?.contractValue || 100000,
-    retainerMonthly: initialNewClientData?.retainerMonthly || 0,
-    leadDeveloper: initialNewClientData?.leadDeveloper || "Both",
-    startDate: initialNewClientData?.startDate || new Date().toISOString().split("T")[0],
-    deadline: initialNewClientData?.deadline || "",
-    status: initialNewClientData?.status || "active",
-    progress: initialNewClientData?.progress || 10,
-    notes: initialNewClientData?.notes || "",
-    links: initialNewClientData?.links || {},
-  });
-
+  const [formData, setFormData] = useState<Partial<Client> & { leadId?: string }>(
+    createEmptyClientForm()
+  );
   const [saving, setSaving] = useState(false);
 
-  const availableServices = [
-    "Web Development",
-    "Meta Ads (IG & FB)",
-    "Google Ads (Search & PMax)",
-    "Social Media Strategy",
-    "Full Growth Suite (Web + Ads)",
-  ];
+  // Sync incoming lead-to-client conversion data cleanly
+  useEffect(() => {
+    if (initialNewClientData) {
+      setEditingClientId(null);
+      setFormData({
+        ...createEmptyClientForm(),
+        ...initialNewClientData,
+        links: initialNewClientData.links || { liveSite: "", figma: "", drive: "" },
+      });
+      setActionError(null);
+      setIsFormModalOpen(true);
+    }
+  }, [initialNewClientData]);
+
+  const openAddModal = () => {
+    setEditingClientId(null);
+    setFormData(createEmptyClientForm());
+    setActionError(null);
+    setIsFormModalOpen(true);
+  };
+
+  const openEditModal = (client: Client) => {
+    setEditingClientId(client._id);
+    setFormData({
+      name: client.name || "",
+      brand: client.brand || "",
+      email: client.email || "",
+      phone: client.phone || "",
+      services: client.services && client.services.length > 0 ? client.services : ["Web Development"],
+      contractValue: client.contractValue || 0,
+      retainerMonthly: client.retainerMonthly || 0,
+      leadDeveloper: client.leadDeveloper || "Both",
+      startDate: client.startDate || new Date().toISOString().split("T")[0],
+      deadline: client.deadline || "",
+      status: client.status || "active",
+      progress: typeof client.progress === "number" ? client.progress : 10,
+      notes: client.notes || "",
+      links: {
+        liveSite: client.links?.liveSite || "",
+        figma: client.links?.figma || "",
+        drive: client.links?.drive || "",
+      },
+    });
+    setActionError(null);
+    setIsFormModalOpen(true);
+  };
+
+  const closeModal = () => {
+    setIsFormModalOpen(false);
+    setEditingClientId(null);
+    if (onClearInitialClientData) onClearInitialClientData();
+  };
 
   const filteredClients = clients.filter((c) => {
     const matchesSearch =
@@ -75,60 +128,86 @@ export default function ClientsTab({
     return matchesSearch && matchesDev;
   });
 
-  const handleCreateClient = async (e: React.FormEvent) => {
+  const handleSaveClient = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
+    setActionError(null);
+
     try {
       const res = await fetch("/api/admin/clients", {
-        method: "POST",
+        method: editingClientId ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(formData),
+        body: JSON.stringify(editingClientId ? { id: editingClientId, ...formData } : formData),
       });
-      if (res.ok) {
-        setIsAddModalOpen(false);
-        if (onClearInitialClientData) onClearInitialClientData();
-        await onRefresh();
+      const data = await res.json();
+
+      if (!res.ok) {
+        setActionError(data.error || "Failed to save client.");
+        return;
       }
-    } catch (err) {
-      console.error("Create client error:", err);
+
+      closeModal();
+      await onRefresh();
+    } catch {
+      setActionError("Network error while saving client.");
     } finally {
       setSaving(false);
     }
   };
 
   const handleUpdateProgress = async (id: string, newProgress: number) => {
+    setActionError(null);
     try {
-      await fetch("/api/admin/clients", {
+      const res = await fetch("/api/admin/clients", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id, progress: newProgress }),
       });
+      const data = await res.json();
+      if (!res.ok) {
+        setActionError(data.error || "Failed to update progress.");
+        return;
+      }
       await onRefresh();
-    } catch (err) {
-      console.error("Update progress error:", err);
+    } catch {
+      setActionError("Network error while updating progress.");
     }
   };
 
   const handleStatusChange = async (id: string, newStatus: Client["status"]) => {
+    setActionError(null);
     try {
-      await fetch("/api/admin/clients", {
+      const res = await fetch("/api/admin/clients", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id, status: newStatus }),
       });
+      const data = await res.json();
+      if (!res.ok) {
+        setActionError(data.error || "Failed to update status.");
+        return;
+      }
       await onRefresh();
-    } catch (err) {
-      console.error("Update client status error:", err);
+    } catch {
+      setActionError("Network error while updating status.");
     }
   };
 
   const handleDeleteClient = async (id: string) => {
     if (!confirm("Are you sure you want to delete this ongoing client?")) return;
+    setActionError(null);
     try {
-      await fetch(`/api/admin/clients?id=${id}`, { method: "DELETE" });
+      const res = await fetch(`/api/admin/clients?id=${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setActionError(data.error || "Failed to delete client.");
+        return;
+      }
       await onRefresh();
-    } catch (err) {
-      console.error("Delete client error:", err);
+    } catch {
+      setActionError("Network error while deleting client.");
     }
   };
 
@@ -188,7 +267,6 @@ export default function ClientsTab({
         </div>
 
         <div className="flex items-center gap-2">
-          {/* Developer filter */}
           <select
             value={developerFilter}
             onChange={(e) => setDeveloperFilter(e.target.value)}
@@ -202,7 +280,7 @@ export default function ClientsTab({
 
           <button
             type="button"
-            onClick={() => setIsAddModalOpen(true)}
+            onClick={openAddModal}
             className="px-4 py-2.5 rounded-xl bg-[#facc15] text-[#0c0a09] font-bold text-xs uppercase tracking-wider flex items-center gap-1.5 hover:bg-[#fef08a] transition-all"
           >
             <Plus className="w-4 h-4" />
@@ -210,6 +288,13 @@ export default function ClientsTab({
           </button>
         </div>
       </div>
+
+      {actionError && (
+        <div className="p-3 rounded-xl bg-red-950/60 border border-red-500/40 text-red-200 text-xs font-mono flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>{actionError}</span>
+        </div>
+      )}
 
       {/* Clients Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -224,11 +309,13 @@ export default function ClientsTab({
               className="p-6 rounded-3xl bg-[#14110f] border border-[#2e2620] hover:border-[#facc15]/40 transition-all flex flex-col justify-between space-y-4"
             >
               <div>
-                {/* Header row */}
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <h4 className="text-lg font-bold text-[#faf7f2]">{client.brand}</h4>
-                    <p className="text-xs text-[#a8a29e]">Contact: {client.name} &bull; {client.email}</p>
+                    <p className="text-xs text-[#a8a29e]">
+                      Contact: {client.name} &bull; {client.email}
+                      {client.phone ? ` • ${client.phone}` : ""}
+                    </p>
                   </div>
                   <span className="text-[10px] uppercase font-mono px-2.5 py-1 rounded-full bg-[#241a13] border border-[#facc15]/30 text-[#fef08a] font-bold shrink-0">
                     {client.leadDeveloper}
@@ -263,6 +350,12 @@ export default function ClientsTab({
                   ))}
                 </div>
 
+                {client.notes && (
+                  <p className="mt-3 text-xs text-[#a8a29e] italic line-clamp-2">
+                    &ldquo;{client.notes}&rdquo;
+                  </p>
+                )}
+
                 {/* Progress bar */}
                 <div className="mt-4 space-y-1.5">
                   <div className="flex justify-between text-xs font-mono">
@@ -275,11 +368,11 @@ export default function ClientsTab({
                       style={{ width: `${client.progress}%` }}
                     />
                   </div>
-                  {/* Quick progress slider / buttons */}
                   <div className="flex justify-between gap-1 pt-1">
                     {[25, 50, 75, 100].map((p) => (
                       <button
                         key={p}
+                        type="button"
                         onClick={() => handleUpdateProgress(client._id, p)}
                         className={`text-[9px] font-mono px-2 py-0.5 rounded ${
                           client.progress === p
@@ -299,8 +392,8 @@ export default function ClientsTab({
                   {client.deadline && <span>Target: {client.deadline}</span>}
                 </div>
 
-                {client.links && (
-                  <div className="flex gap-2 mt-2 pt-2 border-t border-[#2e2620] text-xs">
+                {(client.links?.liveSite || client.links?.figma || client.links?.drive) && (
+                  <div className="flex gap-3 mt-2 pt-2 border-t border-[#2e2620] text-xs">
                     {client.links.liveSite && (
                       <a
                         href={client.links.liveSite}
@@ -339,7 +432,7 @@ export default function ClientsTab({
               </div>
 
               {/* Bottom Actions */}
-              <div className="pt-3 border-t border-[#2e2620] flex items-center justify-between">
+              <div className="pt-3 border-t border-[#2e2620] flex flex-wrap items-center justify-between gap-2">
                 <select
                   value={client.status}
                   onChange={(e) => handleStatusChange(client._id, e.target.value as Client["status"])}
@@ -353,20 +446,30 @@ export default function ClientsTab({
                   <option value="paused">Paused</option>
                 </select>
 
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => onCreateInvoiceForClient(client)}
                     className="px-3 py-1.5 rounded-xl bg-[#241a13] border border-[#facc15]/30 text-xs font-mono text-[#fef08a] font-bold flex items-center gap-1 hover:bg-[#facc15] hover:text-[#0c0a09] transition-all"
                   >
                     <Receipt className="w-3.5 h-3.5" />
-                    <span>Create Invoice</span>
+                    <span>Invoice</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => openEditModal(client)}
+                    className="p-1.5 rounded-xl bg-[#1c1815] border border-[#2e2620] text-[#a8a29e] hover:text-[#facc15] hover:border-[#facc15]/40 transition-colors"
+                    title="Edit Client"
+                  >
+                    <Edit2 className="w-4 h-4" />
                   </button>
 
                   <button
                     type="button"
                     onClick={() => handleDeleteClient(client._id)}
                     className="p-1.5 text-[#a8a29e] hover:text-red-400"
+                    title="Delete Client"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -377,24 +480,26 @@ export default function ClientsTab({
         )}
       </div>
 
-      {/* Add Client Modal */}
-      {isAddModalOpen && (
+      {/* Add / Edit Client Modal */}
+      {isFormModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm overflow-y-auto">
-          <div className="relative w-full max-w-lg rounded-3xl bg-[#14110f] border border-[#facc15]/30 p-6 sm:p-8 shadow-2xl my-8">
+          <div className="relative w-full max-w-lg rounded-3xl bg-[#14110f] border border-[#facc15]/30 p-6 sm:p-8 shadow-2xl my-8 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-4 border-b border-[#2e2620]">
-              <h3 className="text-xl font-bold text-[#faf7f2]">Add Ongoing Client</h3>
-              <button
-                onClick={() => {
-                  setIsAddModalOpen(false);
-                  if (onClearInitialClientData) onClearInitialClientData();
-                }}
-                className="p-2 text-[#a8a29e] hover:text-[#faf7f2]"
-              >
+              <h3 className="text-xl font-bold text-[#faf7f2]">
+                {editingClientId ? "Edit Client Details" : "Add Ongoing Client"}
+              </h3>
+              <button onClick={closeModal} className="p-2 text-[#a8a29e] hover:text-[#faf7f2]">
                 &times;
               </button>
             </div>
 
-            <form onSubmit={handleCreateClient} className="mt-5 space-y-4">
+            <form onSubmit={handleSaveClient} className="mt-5 space-y-4">
+              {actionError && (
+                <div className="p-2.5 rounded-xl bg-red-950/60 border border-red-500/40 text-red-200 text-xs font-mono">
+                  {actionError}
+                </div>
+              )}
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-mono uppercase text-[#a8a29e] mb-1">
@@ -403,7 +508,7 @@ export default function ClientsTab({
                   <input
                     type="text"
                     required
-                    value={formData.brand}
+                    value={formData.brand || ""}
                     onChange={(e) => setFormData({ ...formData, brand: e.target.value })}
                     placeholder="e.g. Zenith Apparel"
                     className="w-full px-3.5 py-2.5 rounded-xl bg-[#1c1815] border border-[#2e2620] text-xs text-[#faf7f2] focus:outline-none focus:border-[#facc15]"
@@ -416,7 +521,7 @@ export default function ClientsTab({
                   <input
                     type="text"
                     required
-                    value={formData.name}
+                    value={formData.name || ""}
                     onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                     placeholder="e.g. Marcus Vance"
                     className="w-full px-3.5 py-2.5 rounded-xl bg-[#1c1815] border border-[#2e2620] text-xs text-[#faf7f2] focus:outline-none focus:border-[#facc15]"
@@ -432,7 +537,7 @@ export default function ClientsTab({
                   <input
                     type="email"
                     required
-                    value={formData.email}
+                    value={formData.email || ""}
                     onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                     placeholder="marcus@zenith.com"
                     className="w-full px-3.5 py-2.5 rounded-xl bg-[#1c1815] border border-[#2e2620] text-xs text-[#faf7f2] focus:outline-none focus:border-[#facc15]"
@@ -444,9 +549,9 @@ export default function ClientsTab({
                   </label>
                   <input
                     type="text"
-                    value={formData.phone}
+                    value={formData.phone || ""}
                     onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                    placeholder="+1 512 884 9201"
+                    placeholder="+91 98765 43210"
                     className="w-full px-3.5 py-2.5 rounded-xl bg-[#1c1815] border border-[#2e2620] text-xs text-[#faf7f2] focus:outline-none focus:border-[#facc15]"
                   />
                 </div>
@@ -459,7 +564,7 @@ export default function ClientsTab({
                   </label>
                   <input
                     type="number"
-                    value={formData.contractValue}
+                    value={formData.contractValue ?? 0}
                     onChange={(e) => setFormData({ ...formData, contractValue: Number(e.target.value) })}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-[#1c1815] border border-[#2e2620] text-xs text-[#faf7f2] focus:outline-none focus:border-[#facc15]"
                   />
@@ -470,7 +575,7 @@ export default function ClientsTab({
                   </label>
                   <input
                     type="number"
-                    value={formData.retainerMonthly}
+                    value={formData.retainerMonthly ?? 0}
                     onChange={(e) => setFormData({ ...formData, retainerMonthly: Number(e.target.value) })}
                     placeholder="0"
                     className="w-full px-3.5 py-2.5 rounded-xl bg-[#1c1815] border border-[#2e2620] text-xs text-[#faf7f2] focus:outline-none focus:border-[#facc15]"
@@ -505,7 +610,7 @@ export default function ClientsTab({
                   Services
                 </label>
                 <div className="flex flex-wrap gap-1.5">
-                  {availableServices.map((svc) => (
+                  {AVAILABLE_SERVICES.map((svc) => (
                     <button
                       key={svc}
                       type="button"
@@ -529,7 +634,7 @@ export default function ClientsTab({
                   </label>
                   <input
                     type="date"
-                    value={formData.startDate}
+                    value={formData.startDate || ""}
                     onChange={(e) => setFormData({ ...formData, startDate: e.target.value })}
                     className="w-full px-3.5 py-2 rounded-xl bg-[#1c1815] border border-[#2e2620] text-xs text-[#faf7f2] focus:outline-none focus:border-[#facc15]"
                   />
@@ -540,17 +645,118 @@ export default function ClientsTab({
                   </label>
                   <input
                     type="date"
-                    value={formData.deadline}
+                    value={formData.deadline || ""}
                     onChange={(e) => setFormData({ ...formData, deadline: e.target.value })}
                     className="w-full px-3.5 py-2 rounded-xl bg-[#1c1815] border border-[#2e2620] text-xs text-[#faf7f2] focus:outline-none focus:border-[#facc15]"
                   />
                 </div>
               </div>
 
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-mono uppercase text-[#a8a29e] mb-1">
+                    Project Status
+                  </label>
+                  <select
+                    value={formData.status || "active"}
+                    onChange={(e) => setFormData({ ...formData, status: e.target.value as Client["status"] })}
+                    className="w-full px-3 py-2 rounded-xl bg-[#1c1815] border border-[#2e2620] text-xs text-[#faf7f2]"
+                  >
+                    <option value="active">Active</option>
+                    <option value="in_development">In Development</option>
+                    <option value="ads_live">Ads Live</option>
+                    <option value="review">Review &amp; Testing</option>
+                    <option value="completed">Completed</option>
+                    <option value="paused">Paused</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-mono uppercase text-[#a8a29e] mb-1">
+                    Progress ({formData.progress ?? 0}%)
+                  </label>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={formData.progress ?? 0}
+                    onChange={(e) => setFormData({ ...formData, progress: Number(e.target.value) })}
+                    className="w-full h-2 mt-2 bg-[#2b180d] rounded-lg appearance-none cursor-pointer accent-[#facc15]"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <label className="block text-[10px] font-mono uppercase text-[#a8a29e] mb-1">
+                    Live Site URL
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.links?.liveSite || ""}
+                    onChange={(e) =>
+                      setFormData({
+                        ...formData,
+                        links: { ...formData.links, liveSite: e.target.value },
+                      })
+                    }
+                    placeholder="https://..."
+                    className="w-full px-2.5 py-2 rounded-xl bg-[#1c1815] border border-[#2e2620] text-xs text-[#faf7f2]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-mono uppercase text-[#a8a29e] mb-1">
+                    Figma URL
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.links?.figma || ""}
+                    onChange={(e) =>
+                      setFormData({
+                        ...formData,
+                        links: { ...formData.links, figma: e.target.value },
+                      })
+                    }
+                    placeholder="https://..."
+                    className="w-full px-2.5 py-2 rounded-xl bg-[#1c1815] border border-[#2e2620] text-xs text-[#faf7f2]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-mono uppercase text-[#a8a29e] mb-1">
+                    Drive URL
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.links?.drive || ""}
+                    onChange={(e) =>
+                      setFormData({
+                        ...formData,
+                        links: { ...formData.links, drive: e.target.value },
+                      })
+                    }
+                    placeholder="https://..."
+                    className="w-full px-2.5 py-2 rounded-xl bg-[#1c1815] border border-[#2e2620] text-xs text-[#faf7f2]"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-mono uppercase text-[#a8a29e] mb-1">
+                  Project Notes &amp; Deliverables
+                </label>
+                <textarea
+                  rows={2}
+                  value={formData.notes || ""}
+                  onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
+                  placeholder="Current sprint tasks, ad campaign goals..."
+                  className="w-full px-3.5 py-2 rounded-xl bg-[#1c1815] border border-[#2e2620] text-xs text-[#faf7f2] resize-none"
+                />
+              </div>
+
               <div className="pt-2 flex justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => setIsAddModalOpen(false)}
+                  onClick={closeModal}
                   className="px-4 py-2 rounded-full bg-[#1c1815] text-xs font-mono text-[#a8a29e]"
                 >
                   Cancel
@@ -558,9 +764,9 @@ export default function ClientsTab({
                 <button
                   type="submit"
                   disabled={saving}
-                  className="px-6 py-2 rounded-full bg-[#facc15] text-[#0c0a09] font-bold text-xs uppercase"
+                  className="px-6 py-2 rounded-full bg-[#facc15] text-[#0c0a09] font-bold text-xs uppercase disabled:opacity-50"
                 >
-                  {saving ? "Saving..." : "Save Client"}
+                  {saving ? "Saving..." : editingClientId ? "Update Client" : "Save Client"}
                 </button>
               </div>
             </form>

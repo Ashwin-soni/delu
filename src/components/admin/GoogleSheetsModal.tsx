@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import {
   X,
   Check,
@@ -39,6 +39,10 @@ export default function GoogleSheetsModal({
   const [copiedScript, setCopiedScript] = useState(false);
   const [savingUrl, setSavingUrl] = useState(false);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    setWebhookUrl(currentWebhookUrl);
+  }, [currentWebhookUrl]);
 
   // File import state
   const fileInputRef = useRef<HTMLInputElement>(null);

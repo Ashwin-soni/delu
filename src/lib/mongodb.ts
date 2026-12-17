@@ -12,7 +12,16 @@ export default function getMongoClientPromise() {
   }
 
   if (!globalForMongo.mongoClientPromise) {
-    globalForMongo.mongoClientPromise = new MongoClient(uri).connect();
+    const client = new MongoClient(uri, {
+      serverSelectionTimeoutMS: 8000,
+      connectTimeoutMS: 8000,
+    });
+
+    globalForMongo.mongoClientPromise = client.connect().catch((err) => {
+      // Clear cached rejected promise so subsequent requests can retry
+      globalForMongo.mongoClientPromise = undefined;
+      throw err;
+    });
   }
 
   return globalForMongo.mongoClientPromise;

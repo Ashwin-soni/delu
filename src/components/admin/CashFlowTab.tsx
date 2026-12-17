@@ -3,18 +3,13 @@
 import { useState } from "react";
 import {
   TrendingUp,
-  TrendingDown,
   Plus,
-  DollarSign,
   ArrowUpRight,
   ArrowDownLeft,
-  Calendar,
   Trash2,
-  Filter,
-  CreditCard,
-  Building,
-  Sparkles,
+  Edit2,
   Clock,
+  AlertCircle,
 } from "lucide-react";
 import { Transaction } from "@/lib/db";
 
@@ -30,9 +25,31 @@ interface CashFlowTabProps {
   onRefresh: () => Promise<void>;
 }
 
+const INFLOW_CATEGORIES = [
+  "Client Project Payment",
+  "Monthly Retainer",
+  "Ad Management Fee",
+  "Advance Deposit",
+  "Consulting & Strategy",
+  "Other Inflow",
+];
+
+const OUTFLOW_CATEGORIES = [
+  "Ad Spend Budget",
+  "Hosting & Cloud (Vercel/AWS)",
+  "Software Licenses (Cursor/Figma/Adobe)",
+  "Freelancer / Contractor",
+  "Domains & SSL",
+  "Hardware & Equipment",
+  "Marketing & Growth Tools",
+  "Operational Expense",
+];
+
 export default function CashFlowTab({ transactions, summary, onRefresh }: CashFlowTabProps) {
   const [filterType, setFilterType] = useState<"all" | "inflow" | "outflow">("all");
-  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [isFormModalOpen, setIsFormModalOpen] = useState(false);
+  const [editingTxId, setEditingTxId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   // Form State
   const [formType, setFormType] = useState<"inflow" | "outflow">("inflow");
@@ -46,55 +63,74 @@ export default function CashFlowTab({ transactions, summary, onRefresh }: CashFl
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
 
-  const inflowCategories = [
-    "Client Project Payment",
-    "Monthly Retainer",
-    "Ad Management Fee",
-    "Advance Deposit",
-    "Consulting & Strategy",
-    "Other Inflow",
-  ];
+  const openAddModal = () => {
+    setEditingTxId(null);
+    setFormType("inflow");
+    setAmount(25000);
+    setCurrency("INR");
+    setCategory(INFLOW_CATEGORIES[0]);
+    setTitle("");
+    setClientOrVendor("");
+    setDate(new Date().toISOString().split("T")[0]);
+    setPaymentMethod("Bank Wire");
+    setNotes("");
+    setActionError(null);
+    setIsFormModalOpen(true);
+  };
 
-  const outflowCategories = [
-    "Ad Spend Budget",
-    "Hosting & Cloud (Vercel/AWS)",
-    "Software Licenses (Cursor/Figma/Adobe)",
-    "Freelancer / Contractor",
-    "Domains & SSL",
-    "Hardware & Equipment",
-    "Marketing & Growth Tools",
-    "Operational Expense",
-  ];
+  const openEditModal = (tx: Transaction) => {
+    setEditingTxId(tx._id);
+    setFormType(tx.type);
+    setAmount(tx.amount);
+    setCurrency(tx.currency || "INR");
+    setCategory(tx.category);
+    setTitle(tx.title);
+    setClientOrVendor(tx.clientOrVendor);
+    setDate(tx.date);
+    setPaymentMethod(tx.paymentMethod);
+    setNotes(tx.notes || "");
+    setActionError(null);
+    setIsFormModalOpen(true);
+  };
 
-  const handleCreateTransaction = async (e: React.FormEvent) => {
+  const handleSaveTransaction = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
+    setActionError(null);
+
     try {
+      const payload = {
+        type: formType,
+        amount: Number(amount),
+        currency,
+        category,
+        title,
+        clientOrVendor,
+        date,
+        paymentMethod,
+        notes,
+      };
+
       const res = await fetch("/api/admin/transactions", {
-        method: "POST",
+        method: editingTxId ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          type: formType,
-          amount: Number(amount),
-          currency,
-          category,
-          title,
-          clientOrVendor,
-          date,
-          paymentMethod,
-          notes,
-        }),
+        body: JSON.stringify(editingTxId ? { id: editingTxId, ...payload } : payload),
       });
 
-      if (res.ok) {
-        setIsAddModalOpen(false);
-        setTitle("");
-        setClientOrVendor("");
-        setNotes("");
-        await onRefresh();
+      const data = await res.json();
+      if (!res.ok) {
+        setActionError(data.error || "Failed to save transaction.");
+        return;
       }
-    } catch (err) {
-      console.error("Create transaction error:", err);
+
+      setIsFormModalOpen(false);
+      setEditingTxId(null);
+      setTitle("");
+      setClientOrVendor("");
+      setNotes("");
+      await onRefresh();
+    } catch {
+      setActionError("Network error while saving transaction.");
     } finally {
       setSaving(false);
     }
@@ -102,11 +138,19 @@ export default function CashFlowTab({ transactions, summary, onRefresh }: CashFl
 
   const handleDeleteTransaction = async (id: string) => {
     if (!confirm("Are you sure you want to delete this cash flow entry?")) return;
+    setActionError(null);
     try {
-      await fetch(`/api/admin/transactions?id=${id}`, { method: "DELETE" });
+      const res = await fetch(`/api/admin/transactions?id=${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setActionError(data.error || "Failed to delete transaction.");
+        return;
+      }
       await onRefresh();
-    } catch (err) {
-      console.error("Delete transaction error:", err);
+    } catch {
+      setActionError("Network error while deleting transaction.");
     }
   };
 
@@ -115,11 +159,12 @@ export default function CashFlowTab({ transactions, summary, onRefresh }: CashFl
     return t.type === filterType;
   });
 
+  const formatSymbol = (curr?: string) => (curr === "USD" ? "$" : "₹");
+
   return (
     <div className="space-y-6">
       {/* KPI Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        {/* Total Inflow */}
         <div className="p-4 rounded-2xl bg-[#14110f] border border-[#2e2620]">
           <div className="flex items-center gap-1.5 text-xs text-[#a8a29e] font-mono">
             <ArrowUpRight className="w-3.5 h-3.5 text-emerald-400" />
@@ -130,7 +175,6 @@ export default function CashFlowTab({ transactions, summary, onRefresh }: CashFl
           </div>
         </div>
 
-        {/* Total Outflow */}
         <div className="p-4 rounded-2xl bg-[#14110f] border border-[#2e2620]">
           <div className="flex items-center gap-1.5 text-xs text-[#a8a29e] font-mono">
             <ArrowDownLeft className="w-3.5 h-3.5 text-red-400" />
@@ -141,18 +185,20 @@ export default function CashFlowTab({ transactions, summary, onRefresh }: CashFl
           </div>
         </div>
 
-        {/* Net Profit */}
         <div className="p-4 rounded-2xl bg-[#14110f] border border-[#2e2620]">
           <div className="flex items-center gap-1.5 text-xs text-[#a8a29e] font-mono">
             <TrendingUp className="w-3.5 h-3.5 text-[#facc15]" />
             <span>Net Cash Margin</span>
           </div>
-          <div className={`text-2xl font-black mt-1 ${summary.netProfit >= 0 ? "text-[#facc15]" : "text-red-400"}`}>
+          <div
+            className={`text-2xl font-black mt-1 ${
+              summary.netProfit >= 0 ? "text-[#facc15]" : "text-red-400"
+            }`}
+          >
             ₹{summary.netProfit.toLocaleString("en-IN")}
           </div>
         </div>
 
-        {/* Pending Receivables */}
         <div className="p-4 rounded-2xl bg-[#14110f] border border-[#2e2620]">
           <div className="flex items-center gap-1.5 text-xs text-[#a8a29e] font-mono">
             <Clock className="w-3.5 h-3.5 text-amber-300" />
@@ -166,7 +212,6 @@ export default function CashFlowTab({ transactions, summary, onRefresh }: CashFl
 
       {/* Action Bar */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-        {/* Filter Pills */}
         <div className="flex items-center gap-1.5 overflow-x-auto text-xs font-mono">
           <button
             onClick={() => setFilterType("all")}
@@ -202,13 +247,20 @@ export default function CashFlowTab({ transactions, summary, onRefresh }: CashFl
 
         <button
           type="button"
-          onClick={() => setIsAddModalOpen(true)}
+          onClick={openAddModal}
           className="px-4 py-2.5 rounded-xl bg-[#facc15] text-[#0c0a09] font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 hover:bg-[#fef08a] transition-all"
         >
           <Plus className="w-4 h-4" />
           <span>Record Money Flow</span>
         </button>
       </div>
+
+      {actionError && (
+        <div className="p-3 rounded-xl bg-red-950/60 border border-red-500/40 text-red-200 text-xs font-mono flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>{actionError}</span>
+        </div>
+      )}
 
       {/* Transactions List */}
       <div className="space-y-3">
@@ -259,22 +311,31 @@ export default function CashFlowTab({ transactions, summary, onRefresh }: CashFl
                 </div>
               </div>
 
-              {/* Amount and delete */}
-              <div className="flex items-center justify-between sm:justify-end gap-3 pt-2 sm:pt-0 border-t sm:border-t-0 border-[#2e2620]">
+              <div className="flex items-center justify-between sm:justify-end gap-2.5 pt-2 sm:pt-0 border-t sm:border-t-0 border-[#2e2620]">
                 <div
                   className={`text-lg font-black font-mono ${
                     tx.type === "inflow" ? "text-emerald-400" : "text-red-400"
                   }`}
                 >
                   {tx.type === "inflow" ? "+" : "-"}
-                  {tx.currency === "INR" ? "₹" : "$"}
-                  {tx.amount.toLocaleString()}
+                  {formatSymbol(tx.currency)}
+                  {tx.amount.toLocaleString("en-IN")}
                 </div>
+
+                <button
+                  type="button"
+                  onClick={() => openEditModal(tx)}
+                  className="p-1.5 rounded-xl bg-[#1c1815] border border-[#2e2620] text-[#a8a29e] hover:text-[#facc15] hover:border-[#facc15]/40 transition-colors"
+                  title="Edit transaction"
+                >
+                  <Edit2 className="w-4 h-4" />
+                </button>
 
                 <button
                   type="button"
                   onClick={() => handleDeleteTransaction(tx._id)}
                   className="p-1.5 text-[#78716c] hover:text-red-400 transition-colors"
+                  title="Delete transaction"
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>
@@ -284,28 +345,35 @@ export default function CashFlowTab({ transactions, summary, onRefresh }: CashFl
         )}
       </div>
 
-      {/* Add Transaction Modal */}
-      {isAddModalOpen && (
+      {/* Add / Edit Transaction Modal */}
+      {isFormModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm overflow-y-auto">
           <div className="relative w-full max-w-lg rounded-3xl bg-[#14110f] border border-[#facc15]/30 p-6 sm:p-8 shadow-2xl my-8">
             <div className="flex items-center justify-between pb-4 border-b border-[#2e2620]">
-              <h3 className="text-xl font-bold text-[#faf7f2]">Record Money Flow</h3>
+              <h3 className="text-xl font-bold text-[#faf7f2]">
+                {editingTxId ? "Edit Money Flow Entry" : "Record Money Flow"}
+              </h3>
               <button
-                onClick={() => setIsAddModalOpen(false)}
+                onClick={() => setIsFormModalOpen(false)}
                 className="p-2 text-[#a8a29e] hover:text-[#faf7f2]"
               >
                 &times;
               </button>
             </div>
 
-            <form onSubmit={handleCreateTransaction} className="mt-5 space-y-4">
-              {/* Type Switcher */}
+            <form onSubmit={handleSaveTransaction} className="mt-5 space-y-4">
+              {actionError && (
+                <div className="p-2.5 rounded-xl bg-red-950/60 border border-red-500/40 text-red-200 text-xs font-mono">
+                  {actionError}
+                </div>
+              )}
+
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={() => {
                     setFormType("inflow");
-                    setCategory(inflowCategories[0]);
+                    setCategory(INFLOW_CATEGORIES[0]);
                   }}
                   className={`py-2 rounded-xl text-xs font-mono font-bold flex items-center justify-center gap-1.5 transition-all ${
                     formType === "inflow"
@@ -320,7 +388,7 @@ export default function CashFlowTab({ transactions, summary, onRefresh }: CashFl
                   type="button"
                   onClick={() => {
                     setFormType("outflow");
-                    setCategory(outflowCategories[0]);
+                    setCategory(OUTFLOW_CATEGORIES[0]);
                   }}
                   className={`py-2 rounded-xl text-xs font-mono font-bold flex items-center justify-center gap-1.5 transition-all ${
                     formType === "outflow"
@@ -389,7 +457,7 @@ export default function CashFlowTab({ transactions, summary, onRefresh }: CashFl
                     onChange={(e) => setCategory(e.target.value)}
                     className="w-full px-3 py-2.5 rounded-xl bg-[#1c1815] border border-[#2e2620] text-xs text-[#faf7f2]"
                   >
-                    {(formType === "inflow" ? inflowCategories : outflowCategories).map((c) => (
+                    {(formType === "inflow" ? INFLOW_CATEGORIES : OUTFLOW_CATEGORIES).map((c) => (
                       <option key={c} value={c}>
                         {c}
                       </option>
@@ -457,7 +525,7 @@ export default function CashFlowTab({ transactions, summary, onRefresh }: CashFl
               <div className="pt-2 flex justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => setIsAddModalOpen(false)}
+                  onClick={() => setIsFormModalOpen(false)}
                   className="px-4 py-2 rounded-full bg-[#1c1815] text-xs font-mono text-[#a8a29e]"
                 >
                   Cancel
@@ -465,9 +533,9 @@ export default function CashFlowTab({ transactions, summary, onRefresh }: CashFl
                 <button
                   type="submit"
                   disabled={saving}
-                  className="px-6 py-2 rounded-full bg-[#facc15] text-[#0c0a09] font-bold text-xs uppercase"
+                  className="px-6 py-2 rounded-full bg-[#facc15] text-[#0c0a09] font-bold text-xs uppercase disabled:opacity-50"
                 >
-                  {saving ? "Recording..." : "Record Entry"}
+                  {saving ? "Saving..." : editingTxId ? "Update Entry" : "Record Entry"}
                 </button>
               </div>
             </form>

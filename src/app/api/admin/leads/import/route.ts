@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { isUserAdminAuthenticated } from "@/lib/adminAuth";
 import { saveLead, Lead } from "@/lib/db";
 
+export const dynamic = "force-dynamic";
+
 export async function POST(request: Request) {
   const authenticated = await isUserAdminAuthenticated(request);
   if (!authenticated) {

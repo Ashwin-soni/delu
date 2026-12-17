@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { isUserAdminAuthenticated } from "@/lib/adminAuth";
 import { getDbStore, updateSettings } from "@/lib/db";
 
+export const dynamic = "force-dynamic";
+
 export async function GET(request: Request) {
   const authenticated = await isUserAdminAuthenticated(request);
   if (!authenticated) {
@@ -9,7 +11,10 @@ export async function GET(request: Request) {
   }
 
   const store = await getDbStore();
-  return NextResponse.json({ settings: store.settings });
+  return NextResponse.json({
+    settings: store.settings,
+    storageMode: store.storageMode,
+  });
 }
 
 export async function POST(request: Request) {
@@ -22,7 +27,10 @@ export async function POST(request: Request) {
     const body = await request.json();
     const updated = await updateSettings(body);
     return NextResponse.json({ success: true, settings: updated });
-  } catch (err: unknown) {
-    return NextResponse.json({ error: "Failed to update settings" }, { status: 500 });
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Failed to update settings" },
+      { status: 500 }
+    );
   }
 }

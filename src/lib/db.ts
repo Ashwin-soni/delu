@@ -1,8 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
+import { ObjectId } from "mongodb";
 import getMongoClientPromise from "./mongodb";
 
-const DATA_DIR = path.join(process.cwd(), ".data");
+const DATA_DIR = process.env.VERCEL
+  ? path.join("/tmp", "delulogic_data")
+  : path.join(process.cwd(), ".data");
 const STORE_PATH = path.join(DATA_DIR, "delulogic_store.json");
 
 export interface Lead {
@@ -110,6 +113,11 @@ interface DelulogicStore {
   invoices: Invoice[];
   transactions: Transaction[];
   settings: AgencySettings;
+}
+
+export interface DbStoreResult extends DelulogicStore {
+  storageMode: "mongodb" | "local";
+  dbError?: string;
 }
 
 const DEFAULT_STORE: DelulogicStore = {
@@ -368,14 +376,20 @@ function readLocalStore(): DelulogicStore {
     }
     if (!fs.existsSync(STORE_PATH)) {
       fs.writeFileSync(STORE_PATH, JSON.stringify(DEFAULT_STORE, null, 2), "utf8");
-      return DEFAULT_STORE;
+      return structuredClone(DEFAULT_STORE);
     }
     const raw = fs.readFileSync(STORE_PATH, "utf8");
     const parsed = JSON.parse(raw);
-    return { ...DEFAULT_STORE, ...parsed };
+    return {
+      leads: Array.isArray(parsed.leads) ? parsed.leads : [],
+      clients: Array.isArray(parsed.clients) ? parsed.clients : [],
+      invoices: Array.isArray(parsed.invoices) ? parsed.invoices : [],
+      transactions: Array.isArray(parsed.transactions) ? parsed.transactions : [],
+      settings: parsed.settings ? { ...DEFAULT_STORE.settings, ...parsed.settings } : DEFAULT_STORE.settings,
+    };
   } catch (err) {
     console.error("Local store read error:", err);
-    return DEFAULT_STORE;
+    return structuredClone(DEFAULT_STORE);
   }
 }
 
@@ -390,33 +404,87 @@ function writeLocalStore(store: DelulogicStore): void {
   }
 }
 
-// Database helper that attempts MongoDB, with transparent fallback to local persistent store
-export async function getDbStore(): Promise<{
-  leads: Lead[];
-  clients: Client[];
-  invoices: Invoice[];
-  transactions: Transaction[];
-  settings: AgencySettings;
-}> {
+function buildIdFilter(id: string): Record<string, unknown> {
+  if (ObjectId.isValid(id) && String(new ObjectId(id)) === id) {
+    return { $or: [{ _id: id }, { _id: new ObjectId(id) }] };
+  }
+  return { _id: id };
+}
+
+function normalizeDoc<T extends { _id: unknown }>(doc: T): Omit<T, "_id"> & { _id: string } {
+  return {
+    ...doc,
+    _id: String(doc._id),
+  };
+}
+
+async function getMongoDb() {
+  const client = await getMongoClientPromise();
+  return client.db(process.env.MONGODB_DB || "delulogic");
+}
+
+// Seed MongoDB ONCE if database has never been initialized (meta flag prevents deleted items from returning)
+async function ensureMongoSeeded(db: Awaited<ReturnType<typeof getMongoDb>>) {
+  const metaDoc = await db.collection("settings").findOne({ _id: "agency_meta" as unknown as object });
+  if (metaDoc?.seeded) return;
+
+  const [leadCount, clientCount, invoiceCount, txCount] = await Promise.all([
+    db.collection("leads").countDocuments(),
+    db.collection("clients").countDocuments(),
+    db.collection("invoices").countDocuments(),
+    db.collection("transactions").countDocuments(),
+  ]);
+
+  if (leadCount === 0 && clientCount === 0 && invoiceCount === 0 && txCount === 0) {
+    if (DEFAULT_STORE.leads.length > 0) {
+      await db.collection("leads").insertMany(DEFAULT_STORE.leads as unknown as object[]);
+    }
+    if (DEFAULT_STORE.clients.length > 0) {
+      await db.collection("clients").insertMany(DEFAULT_STORE.clients as unknown as object[]);
+    }
+    if (DEFAULT_STORE.invoices.length > 0) {
+      await db.collection("invoices").insertMany(DEFAULT_STORE.invoices as unknown as object[]);
+    }
+    if (DEFAULT_STORE.transactions.length > 0) {
+      await db.collection("transactions").insertMany(DEFAULT_STORE.transactions as unknown as object[]);
+    }
+    await db.collection("settings").updateOne(
+      { _id: "agency_settings" as unknown as object },
+      { $setOnInsert: DEFAULT_STORE.settings },
+      { upsert: true }
+    );
+  }
+
+  await db.collection("settings").updateOne(
+    { _id: "agency_meta" as unknown as object },
+    { $set: { seeded: true, seededAt: new Date().toISOString() } },
+    { upsert: true }
+  );
+}
+
+// Database helper: MongoDB is single source of truth when connected; never resets deleted collections
+export async function getDbStore(): Promise<DbStoreResult> {
   try {
-    const client = await getMongoClientPromise();
-    const db = client.db(process.env.MONGODB_DB || "delulogic");
+    const db = await getMongoDb();
+    await ensureMongoSeeded(db);
 
-    // Fetch from Mongo
-    const [leads, clients, invoices, transactions, settingsDoc, inquiries] = await Promise.all([
-      db.collection("leads").find().sort({ createdAt: -1 }).toArray(),
-      db.collection("clients").find().sort({ createdAt: -1 }).toArray(),
-      db.collection("invoices").find().sort({ createdAt: -1 }).toArray(),
-      db.collection("transactions").find().sort({ date: -1 }).toArray(),
-      db.collection("settings").findOne({ _id: "agency_settings" as unknown as object }),
-      db.collection("contact_inquiries").find().sort({ createdAt: -1 }).toArray(),
-    ]);
+    const [leadsRaw, clientsRaw, invoicesRaw, transactionsRaw, settingsDoc, inquiriesRaw] =
+      await Promise.all([
+        db.collection("leads").find().sort({ createdAt: -1 }).toArray(),
+        db.collection("clients").find().sort({ createdAt: -1 }).toArray(),
+        db.collection("invoices").find().sort({ createdAt: -1 }).toArray(),
+        db.collection("transactions").find().sort({ date: -1, createdAt: -1 }).toArray(),
+        db.collection("settings").findOne({ _id: "agency_settings" as unknown as object }),
+        db.collection("contact_inquiries").find().sort({ createdAt: -1 }).toArray(),
+      ]);
 
-    // Integrate website contact inquiries into leads if not already present
-    const existingEmails = new Set(leads.map((l: unknown) => (l as Lead).email.toLowerCase()));
-    const unifiedLeads = [...(leads as unknown as Lead[])];
+    const leads = leadsRaw.map((l) => normalizeDoc(l)) as unknown as Lead[];
 
-    for (const inq of inquiries as unknown as Array<{
+    // Migrate any contact_inquiries not yet in `leads` into the `leads` collection so edits/deletes persist!
+    const existingEmails = new Set(leads.map((l) => l.email.toLowerCase()));
+    const existingInquiryIds = new Set(leads.map((l) => l._id));
+
+    for (const inq of inquiriesRaw as unknown as Array<{
       _id: unknown;
       name: string;
       email: string;
@@ -426,9 +494,11 @@ export async function getDbStore(): Promise<{
       details?: string;
       createdAt: Date | string;
     }>) {
-      if (inq.email && !existingEmails.has(inq.email.toLowerCase())) {
-        unifiedLeads.push({
-          _id: String(inq._id),
+      const inqLeadId = `inq_${String(inq._id)}`;
+      if (inq.email && !existingEmails.has(inq.email.toLowerCase()) && !existingInquiryIds.has(inqLeadId)) {
+        const createdIso = inq.createdAt ? new Date(inq.createdAt).toISOString() : new Date().toISOString();
+        const migratedLead: Lead = {
+          _id: inqLeadId,
           name: inq.name || "Inquiry Lead",
           email: inq.email,
           phone: "",
@@ -437,30 +507,63 @@ export async function getDbStore(): Promise<{
           budget: inq.budget || "₹50k - ₹1.5 Lakh",
           details: inq.details || "",
           status: "new",
+          estimatedValue:
+            inq.budget === "₹5 Lakh+" || inq.budget === "$15k+"
+              ? 500000
+              : inq.budget === "₹1.5L - ₹5 Lakh" || inq.budget === "$7k - $15k"
+              ? 250000
+              : 100000,
           source: "website",
           syncedToSheets: false,
-          createdAt: inq.createdAt ? new Date(inq.createdAt).toISOString() : new Date().toISOString(),
-          updatedAt: inq.createdAt ? new Date(inq.createdAt).toISOString() : new Date().toISOString(),
-        });
+          createdAt: createdIso,
+          updatedAt: createdIso,
+        };
+        await db.collection("leads").updateOne(
+          { _id: inqLeadId as unknown as object },
+          { $setOnInsert: migratedLead },
+          { upsert: true }
+        );
+        leads.unshift(migratedLead);
         existingEmails.add(inq.email.toLowerCase());
+        existingInquiryIds.add(inqLeadId);
       }
     }
 
-    const localFallback = readLocalStore();
+    const cleanSettings: AgencySettings = settingsDoc
+      ? {
+          googleSheetsWebhookUrl: settingsDoc.googleSheetsWebhookUrl ?? "",
+          autoSyncToSheets: settingsDoc.autoSyncToSheets ?? true,
+          agencyEmail: settingsDoc.agencyEmail ?? DEFAULT_STORE.settings.agencyEmail,
+          agencyPhone: settingsDoc.agencyPhone ?? DEFAULT_STORE.settings.agencyPhone,
+          bankDetails: settingsDoc.bankDetails ?? DEFAULT_STORE.settings.bankDetails,
+          upiId: settingsDoc.upiId ?? DEFAULT_STORE.settings.upiId,
+          updatedAt: settingsDoc.updatedAt ?? new Date().toISOString(),
+        }
+      : DEFAULT_STORE.settings;
+
     return {
-      leads: unifiedLeads.length > 0 ? unifiedLeads : localFallback.leads,
-      clients: (clients.length > 0 ? clients : localFallback.clients) as unknown as Client[],
-      invoices: (invoices.length > 0 ? invoices : localFallback.invoices) as unknown as Invoice[],
-      transactions: (transactions.length > 0 ? transactions : localFallback.transactions) as unknown as Transaction[],
-      settings: (settingsDoc ? settingsDoc : localFallback.settings) as unknown as AgencySettings,
+      leads,
+      clients: clientsRaw.map((c) => normalizeDoc(c)) as unknown as Client[],
+      invoices: invoicesRaw.map((i) => normalizeDoc(i)) as unknown as Invoice[],
+      transactions: transactionsRaw.map((t) => normalizeDoc(t)) as unknown as Transaction[],
+      settings: cleanSettings,
+      storageMode: "mongodb",
     };
-  } catch {
-    // Transparently use persistent local store
-    return readLocalStore();
+  } catch (err) {
+    const dbError = err instanceof Error ? err.message : "Database connection error";
+    console.warn("MongoDB unavailable, using local fallback store:", dbError);
+    const local = readLocalStore();
+    return {
+      ...local,
+      storageMode: "local",
+      dbError,
+    };
   }
 }
 
-export async function saveLead(leadData: Omit<Lead, "_id" | "createdAt" | "updatedAt"> & { _id?: string }): Promise<Lead> {
+export async function saveLead(
+  leadData: Omit<Lead, "_id" | "createdAt" | "updatedAt"> & { _id?: string }
+): Promise<Lead> {
   const now = new Date().toISOString();
   const lead: Lead = {
     ...leadData,
@@ -469,74 +572,87 @@ export async function saveLead(leadData: Omit<Lead, "_id" | "createdAt" | "updat
     updatedAt: now,
   };
 
-  // Try MongoDB
   try {
-    const client = await getMongoClientPromise();
-    const db = client.db(process.env.MONGODB_DB || "delulogic");
+    const db = await getMongoDb();
+    await ensureMongoSeeded(db);
     await db.collection("leads").updateOne(
       { _id: lead._id as unknown as object },
       { $set: lead },
       { upsert: true }
     );
-  } catch {
-    // fallback
+    return lead;
+  } catch (err) {
+    if (process.env.VERCEL) {
+      throw new Error(`Live database error: ${err instanceof Error ? err.message : "MongoDB unreachable"}`);
+    }
+    const store = readLocalStore();
+    const index = store.leads.findIndex((l) => l._id === lead._id);
+    if (index >= 0) {
+      store.leads[index] = { ...store.leads[index], ...lead, updatedAt: now };
+    } else {
+      store.leads.unshift(lead);
+    }
+    writeLocalStore(store);
+    return lead;
   }
-
-  // Also update local store
-  const store = readLocalStore();
-  const index = store.leads.findIndex((l) => l._id === lead._id);
-  if (index >= 0) {
-    store.leads[index] = { ...store.leads[index], ...lead, updatedAt: now };
-  } else {
-    store.leads.unshift(lead);
-  }
-  writeLocalStore(store);
-
-  return lead;
 }
 
 export async function updateLead(id: string, updates: Partial<Lead>): Promise<Lead | null> {
   const now = new Date().toISOString();
+  const { _id: _ignoredId, ...safeUpdates } = updates as Partial<Lead> & { _id?: string };
 
-  // Try MongoDB
   try {
-    const client = await getMongoClientPromise();
-    const db = client.db(process.env.MONGODB_DB || "delulogic");
-    await db.collection("leads").updateOne(
-      { _id: id as unknown as object },
-      { $set: { ...updates, updatedAt: now } }
+    const db = await getMongoDb();
+    await ensureMongoSeeded(db);
+    const updatedDoc = await db.collection("leads").findOneAndUpdate(
+      buildIdFilter(id) as object,
+      { $set: { ...safeUpdates, updatedAt: now } },
+      { returnDocument: "after" }
     );
-  } catch {
-    // fallback
+    if (updatedDoc) {
+      return normalizeDoc(updatedDoc) as unknown as Lead;
+    }
+    return null;
+  } catch (err) {
+    if (process.env.VERCEL) {
+      throw new Error(`Live database error: ${err instanceof Error ? err.message : "MongoDB unreachable"}`);
+    }
+    const store = readLocalStore();
+    const index = store.leads.findIndex((l) => l._id === id);
+    if (index >= 0) {
+      store.leads[index] = { ...store.leads[index], ...safeUpdates, updatedAt: now };
+      writeLocalStore(store);
+      return store.leads[index];
+    }
+    return null;
   }
-
-  // Update local store
-  const store = readLocalStore();
-  const index = store.leads.findIndex((l) => l._id === id);
-  if (index >= 0) {
-    store.leads[index] = { ...store.leads[index], ...updates, updatedAt: now };
-    writeLocalStore(store);
-    return store.leads[index];
-  }
-  return null;
 }
 
 export async function deleteLead(id: string): Promise<boolean> {
   try {
-    const client = await getMongoClientPromise();
-    const db = client.db(process.env.MONGODB_DB || "delulogic");
-    await db.collection("leads").deleteOne({ _id: id as unknown as object });
-  } catch {
-    // fallback
+    const db = await getMongoDb();
+    await ensureMongoSeeded(db);
+    await db.collection("leads").deleteOne(buildIdFilter(id) as object);
+    // If lead originated from contact_inquiries (`inq_<objectId>`), delete or mark so it doesn't re-import
+    if (id.startsWith("inq_")) {
+      const rawInqId = id.replace(/^inq_/, "");
+      await db.collection("contact_inquiries").deleteOne(buildIdFilter(rawInqId) as object);
+    }
+    return true;
+  } catch (err) {
+    if (process.env.VERCEL) {
+      throw new Error(`Live database error: ${err instanceof Error ? err.message : "MongoDB unreachable"}`);
+    }
+    const store = readLocalStore();
+    store.leads = store.leads.filter((l) => l._id !== id);
+    writeLocalStore(store);
+    return true;
   }
-
-  const store = readLocalStore();
-  store.leads = store.leads.filter((l) => l._id !== id);
-  writeLocalStore(store);
-  return true;
 }
 
-export async function saveClient(clientData: Omit<Client, "_id" | "createdAt" | "updatedAt"> & { _id?: string }): Promise<Client> {
+export async function saveClient(
+  clientData: Omit<Client, "_id" | "createdAt" | "updatedAt"> & { _id?: string }
+): Promise<Client> {
   const now = new Date().toISOString();
   const newClient: Client = {
     ...clientData,
@@ -546,69 +662,81 @@ export async function saveClient(clientData: Omit<Client, "_id" | "createdAt" | 
   };
 
   try {
-    const client = await getMongoClientPromise();
-    const db = client.db(process.env.MONGODB_DB || "delulogic");
+    const db = await getMongoDb();
+    await ensureMongoSeeded(db);
     await db.collection("clients").updateOne(
       { _id: newClient._id as unknown as object },
       { $set: newClient },
       { upsert: true }
     );
-  } catch {
-    // fallback
+    return newClient;
+  } catch (err) {
+    if (process.env.VERCEL) {
+      throw new Error(`Live database error: ${err instanceof Error ? err.message : "MongoDB unreachable"}`);
+    }
+    const store = readLocalStore();
+    const idx = store.clients.findIndex((c) => c._id === newClient._id);
+    if (idx >= 0) {
+      store.clients[idx] = { ...store.clients[idx], ...newClient, updatedAt: now };
+    } else {
+      store.clients.unshift(newClient);
+    }
+    writeLocalStore(store);
+    return newClient;
   }
-
-  const store = readLocalStore();
-  const idx = store.clients.findIndex((c) => c._id === newClient._id);
-  if (idx >= 0) {
-    store.clients[idx] = { ...store.clients[idx], ...newClient, updatedAt: now };
-  } else {
-    store.clients.unshift(newClient);
-  }
-  writeLocalStore(store);
-
-  return newClient;
 }
 
 export async function updateClient(id: string, updates: Partial<Client>): Promise<Client | null> {
   const now = new Date().toISOString();
+  const { _id: _ignoredId, ...safeUpdates } = updates as Partial<Client> & { _id?: string };
 
   try {
-    const client = await getMongoClientPromise();
-    const db = client.db(process.env.MONGODB_DB || "delulogic");
-    await db.collection("clients").updateOne(
-      { _id: id as unknown as object },
-      { $set: { ...updates, updatedAt: now } }
+    const db = await getMongoDb();
+    await ensureMongoSeeded(db);
+    const updatedDoc = await db.collection("clients").findOneAndUpdate(
+      buildIdFilter(id) as object,
+      { $set: { ...safeUpdates, updatedAt: now } },
+      { returnDocument: "after" }
     );
-  } catch {
-    // fallback
+    if (updatedDoc) {
+      return normalizeDoc(updatedDoc) as unknown as Client;
+    }
+    return null;
+  } catch (err) {
+    if (process.env.VERCEL) {
+      throw new Error(`Live database error: ${err instanceof Error ? err.message : "MongoDB unreachable"}`);
+    }
+    const store = readLocalStore();
+    const idx = store.clients.findIndex((c) => c._id === id);
+    if (idx >= 0) {
+      store.clients[idx] = { ...store.clients[idx], ...safeUpdates, updatedAt: now };
+      writeLocalStore(store);
+      return store.clients[idx];
+    }
+    return null;
   }
-
-  const store = readLocalStore();
-  const idx = store.clients.findIndex((c) => c._id === id);
-  if (idx >= 0) {
-    store.clients[idx] = { ...store.clients[idx], ...updates, updatedAt: now };
-    writeLocalStore(store);
-    return store.clients[idx];
-  }
-  return null;
 }
 
 export async function deleteClient(id: string): Promise<boolean> {
   try {
-    const client = await getMongoClientPromise();
-    const db = client.db(process.env.MONGODB_DB || "delulogic");
-    await db.collection("clients").deleteOne({ _id: id as unknown as object });
-  } catch {
-    // fallback
+    const db = await getMongoDb();
+    await ensureMongoSeeded(db);
+    await db.collection("clients").deleteOne(buildIdFilter(id) as object);
+    return true;
+  } catch (err) {
+    if (process.env.VERCEL) {
+      throw new Error(`Live database error: ${err instanceof Error ? err.message : "MongoDB unreachable"}`);
+    }
+    const store = readLocalStore();
+    store.clients = store.clients.filter((c) => c._id !== id);
+    writeLocalStore(store);
+    return true;
   }
-
-  const store = readLocalStore();
-  store.clients = store.clients.filter((c) => c._id !== id);
-  writeLocalStore(store);
-  return true;
 }
 
-export async function saveInvoice(invoiceData: Omit<Invoice, "_id" | "createdAt" | "updatedAt"> & { _id?: string }): Promise<Invoice> {
+export async function saveInvoice(
+  invoiceData: Omit<Invoice, "_id" | "createdAt" | "updatedAt"> & { _id?: string }
+): Promise<Invoice> {
   const now = new Date().toISOString();
   const invoice: Invoice = {
     ...invoiceData,
@@ -618,69 +746,92 @@ export async function saveInvoice(invoiceData: Omit<Invoice, "_id" | "createdAt"
   };
 
   try {
-    const client = await getMongoClientPromise();
-    const db = client.db(process.env.MONGODB_DB || "delulogic");
+    const db = await getMongoDb();
+    await ensureMongoSeeded(db);
     await db.collection("invoices").updateOne(
       { _id: invoice._id as unknown as object },
       { $set: invoice },
       { upsert: true }
     );
-  } catch {
-    // fallback
+    return invoice;
+  } catch (err) {
+    if (process.env.VERCEL) {
+      throw new Error(`Live database error: ${err instanceof Error ? err.message : "MongoDB unreachable"}`);
+    }
+    const store = readLocalStore();
+    const idx = store.invoices.findIndex((i) => i._id === invoice._id);
+    if (idx >= 0) {
+      store.invoices[idx] = { ...store.invoices[idx], ...invoice, updatedAt: now };
+    } else {
+      store.invoices.unshift(invoice);
+    }
+    writeLocalStore(store);
+    return invoice;
   }
-
-  const store = readLocalStore();
-  const idx = store.invoices.findIndex((i) => i._id === invoice._id);
-  if (idx >= 0) {
-    store.invoices[idx] = { ...store.invoices[idx], ...invoice, updatedAt: now };
-  } else {
-    store.invoices.unshift(invoice);
-  }
-  writeLocalStore(store);
-
-  return invoice;
 }
 
 export async function updateInvoice(id: string, updates: Partial<Invoice>): Promise<Invoice | null> {
   const now = new Date().toISOString();
+  const { _id: _ignoredId, ...safeUpdates } = updates as Partial<Invoice> & { _id?: string };
 
   try {
-    const client = await getMongoClientPromise();
-    const db = client.db(process.env.MONGODB_DB || "delulogic");
-    await db.collection("invoices").updateOne(
-      { _id: id as unknown as object },
-      { $set: { ...updates, updatedAt: now } }
+    const db = await getMongoDb();
+    await ensureMongoSeeded(db);
+    const updatedDoc = await db.collection("invoices").findOneAndUpdate(
+      buildIdFilter(id) as object,
+      { $set: { ...safeUpdates, updatedAt: now } },
+      { returnDocument: "after" }
     );
-  } catch {
-    // fallback
+    if (updatedDoc) {
+      return normalizeDoc(updatedDoc) as unknown as Invoice;
+    }
+    return null;
+  } catch (err) {
+    if (process.env.VERCEL) {
+      throw new Error(`Live database error: ${err instanceof Error ? err.message : "MongoDB unreachable"}`);
+    }
+    const store = readLocalStore();
+    const idx = store.invoices.findIndex((i) => i._id === id);
+    if (idx >= 0) {
+      store.invoices[idx] = { ...store.invoices[idx], ...safeUpdates, updatedAt: now };
+      writeLocalStore(store);
+      return store.invoices[idx];
+    }
+    return null;
   }
-
-  const store = readLocalStore();
-  const idx = store.invoices.findIndex((i) => i._id === id);
-  if (idx >= 0) {
-    store.invoices[idx] = { ...store.invoices[idx], ...updates, updatedAt: now };
-    writeLocalStore(store);
-    return store.invoices[idx];
-  }
-  return null;
 }
 
 export async function deleteInvoice(id: string): Promise<boolean> {
   try {
-    const client = await getMongoClientPromise();
-    const db = client.db(process.env.MONGODB_DB || "delulogic");
-    await db.collection("invoices").deleteOne({ _id: id as unknown as object });
-  } catch {
-    // fallback
+    const db = await getMongoDb();
+    await ensureMongoSeeded(db);
+    await db.collection("invoices").deleteOne(buildIdFilter(id) as object);
+    return true;
+  } catch (err) {
+    if (process.env.VERCEL) {
+      throw new Error(`Live database error: ${err instanceof Error ? err.message : "MongoDB unreachable"}`);
+    }
+    const store = readLocalStore();
+    store.invoices = store.invoices.filter((i) => i._id !== id);
+    writeLocalStore(store);
+    return true;
   }
-
-  const store = readLocalStore();
-  store.invoices = store.invoices.filter((i) => i._id !== id);
-  writeLocalStore(store);
-  return true;
 }
 
-export async function saveTransaction(txData: Omit<Transaction, "_id" | "createdAt"> & { _id?: string }): Promise<Transaction> {
+export async function hasTransactionForInvoice(invoiceNumber: string): Promise<boolean> {
+  try {
+    const db = await getMongoDb();
+    const existing = await db.collection("transactions").findOne({ referenceInvoiceId: invoiceNumber });
+    return !!existing;
+  } catch {
+    const store = readLocalStore();
+    return store.transactions.some((t) => t.referenceInvoiceId === invoiceNumber);
+  }
+}
+
+export async function saveTransaction(
+  txData: Omit<Transaction, "_id" | "createdAt"> & { _id?: string }
+): Promise<Transaction> {
   const now = new Date().toISOString();
   const transaction: Transaction = {
     ...txData,
@@ -689,62 +840,111 @@ export async function saveTransaction(txData: Omit<Transaction, "_id" | "created
   };
 
   try {
-    const client = await getMongoClientPromise();
-    const db = client.db(process.env.MONGODB_DB || "delulogic");
+    const db = await getMongoDb();
+    await ensureMongoSeeded(db);
     await db.collection("transactions").updateOne(
       { _id: transaction._id as unknown as object },
       { $set: transaction },
       { upsert: true }
     );
-  } catch {
-    // fallback
+    return transaction;
+  } catch (err) {
+    if (process.env.VERCEL) {
+      throw new Error(`Live database error: ${err instanceof Error ? err.message : "MongoDB unreachable"}`);
+    }
+    const store = readLocalStore();
+    const idx = store.transactions.findIndex((t) => t._id === transaction._id);
+    if (idx >= 0) {
+      store.transactions[idx] = transaction;
+    } else {
+      store.transactions.unshift(transaction);
+    }
+    writeLocalStore(store);
+    return transaction;
   }
+}
 
-  const store = readLocalStore();
-  const idx = store.transactions.findIndex((t) => t._id === transaction._id);
-  if (idx >= 0) {
-    store.transactions[idx] = transaction;
-  } else {
-    store.transactions.unshift(transaction);
+export async function updateTransaction(
+  id: string,
+  updates: Partial<Transaction>
+): Promise<Transaction | null> {
+  const { _id: _ignoredId, ...safeUpdates } = updates as Partial<Transaction> & { _id?: string };
+
+  try {
+    const db = await getMongoDb();
+    await ensureMongoSeeded(db);
+    const updatedDoc = await db.collection("transactions").findOneAndUpdate(
+      buildIdFilter(id) as object,
+      { $set: safeUpdates },
+      { returnDocument: "after" }
+    );
+    if (updatedDoc) {
+      return normalizeDoc(updatedDoc) as unknown as Transaction;
+    }
+    return null;
+  } catch (err) {
+    if (process.env.VERCEL) {
+      throw new Error(`Live database error: ${err instanceof Error ? err.message : "MongoDB unreachable"}`);
+    }
+    const store = readLocalStore();
+    const idx = store.transactions.findIndex((t) => t._id === id);
+    if (idx >= 0) {
+      store.transactions[idx] = { ...store.transactions[idx], ...safeUpdates };
+      writeLocalStore(store);
+      return store.transactions[idx];
+    }
+    return null;
   }
-  writeLocalStore(store);
-
-  return transaction;
 }
 
 export async function deleteTransaction(id: string): Promise<boolean> {
   try {
-    const client = await getMongoClientPromise();
-    const db = client.db(process.env.MONGODB_DB || "delulogic");
-    await db.collection("transactions").deleteOne({ _id: id as unknown as object });
-  } catch {
-    // fallback
+    const db = await getMongoDb();
+    await ensureMongoSeeded(db);
+    await db.collection("transactions").deleteOne(buildIdFilter(id) as object);
+    return true;
+  } catch (err) {
+    if (process.env.VERCEL) {
+      throw new Error(`Live database error: ${err instanceof Error ? err.message : "MongoDB unreachable"}`);
+    }
+    const store = readLocalStore();
+    store.transactions = store.transactions.filter((t) => t._id !== id);
+    writeLocalStore(store);
+    return true;
   }
-
-  const store = readLocalStore();
-  store.transactions = store.transactions.filter((t) => t._id !== id);
-  writeLocalStore(store);
-  return true;
 }
 
 export async function updateSettings(settingsData: Partial<AgencySettings>): Promise<AgencySettings> {
   const now = new Date().toISOString();
+  const { _id: _ignoredId, ...safeSettings } = settingsData as Partial<AgencySettings> & { _id?: string };
 
   try {
-    const client = await getMongoClientPromise();
-    const db = client.db(process.env.MONGODB_DB || "delulogic");
-    await db.collection("settings").updateOne(
+    const db = await getMongoDb();
+    await ensureMongoSeeded(db);
+    const updatedDoc = await db.collection("settings").findOneAndUpdate(
       { _id: "agency_settings" as unknown as object },
-      { $set: { ...settingsData, updatedAt: now } },
-      { upsert: true }
+      { $set: { ...safeSettings, updatedAt: now } },
+      { upsert: true, returnDocument: "after" }
     );
-  } catch {
-    // fallback
+    if (updatedDoc) {
+      return {
+        googleSheetsWebhookUrl: updatedDoc.googleSheetsWebhookUrl ?? "",
+        autoSyncToSheets: updatedDoc.autoSyncToSheets ?? true,
+        agencyEmail: updatedDoc.agencyEmail ?? DEFAULT_STORE.settings.agencyEmail,
+        agencyPhone: updatedDoc.agencyPhone ?? DEFAULT_STORE.settings.agencyPhone,
+        bankDetails: updatedDoc.bankDetails ?? DEFAULT_STORE.settings.bankDetails,
+        upiId: updatedDoc.upiId ?? DEFAULT_STORE.settings.upiId,
+        updatedAt: updatedDoc.updatedAt ?? now,
+      };
+    }
+    return { ...DEFAULT_STORE.settings, ...safeSettings, updatedAt: now };
+  } catch (err) {
+    if (process.env.VERCEL) {
+      throw new Error(`Live database error: ${err instanceof Error ? err.message : "MongoDB unreachable"}`);
+    }
+    const store = readLocalStore();
+    store.settings = { ...store.settings, ...safeSettings, updatedAt: now };
+    writeLocalStore(store);
+    return store.settings;
   }
-
-  const store = readLocalStore();
-  store.settings = { ...store.settings, ...settingsData, updatedAt: now };
-  writeLocalStore(store);
-
-  return store.settings;
 }

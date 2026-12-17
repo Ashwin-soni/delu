@@ -122,25 +122,34 @@ export async function POST(request: Request) {
       // Auto-sync to Google Sheets if configured
       const store = await getDbStore();
       if (store.settings.autoSyncToSheets && store.settings.googleSheetsWebhookUrl) {
-        fetch(store.settings.googleSheetsWebhookUrl, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            action: "new_lead",
-            timestamp: new Date().toISOString(),
-            lead: {
-              ID: newLead._id,
-              Date: new Date().toLocaleDateString("en-US"),
-              Name: name,
-              Email: email,
-              Website: website,
-              Services: services.join(", "),
-              Budget: budget,
-              Details: details,
-              Status: "NEW",
-            },
-          }),
-        }).catch((err) => console.warn("Google Sheet auto-sync error:", err));
+        try {
+          const sheetRes = await fetch(store.settings.googleSheetsWebhookUrl, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            signal: AbortSignal.timeout(4000),
+            body: JSON.stringify({
+              action: "new_lead",
+              timestamp: new Date().toISOString(),
+              lead: {
+                ID: newLead._id,
+                Date: new Date().toLocaleDateString("en-IN"),
+                Name: name,
+                Email: email,
+                Website: website,
+                Services: services.join(", "),
+                Budget: budget,
+                Details: details,
+                Status: "NEW",
+              },
+            }),
+          });
+          if (sheetRes.ok) {
+            const { updateLead } = await import("@/lib/db");
+            await updateLead(newLead._id, { syncedToSheets: true });
+          }
+        } catch (err) {
+          console.warn("Google Sheet auto-sync error:", err);
+        }
       }
     } catch (leadErr) {
       console.warn("Lead store insert error:", leadErr);

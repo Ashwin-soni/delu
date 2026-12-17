@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { isUserAdminAuthenticated } from "@/lib/adminAuth";
 import { getDbStore, saveClient, updateClient, deleteClient, updateLead } from "@/lib/db";
 
+export const dynamic = "force-dynamic";
+
 export async function GET(request: Request) {
   const authenticated = await isUserAdminAuthenticated(request);
   if (!authenticated) {
@@ -9,7 +11,10 @@ export async function GET(request: Request) {
   }
 
   const store = await getDbStore();
-  return NextResponse.json({ clients: store.clients });
+  return NextResponse.json({
+    clients: store.clients,
+    storageMode: store.storageMode,
+  });
 }
 
 export async function POST(request: Request) {
@@ -46,10 +51,10 @@ export async function POST(request: Request) {
     }
 
     const newClient = await saveClient({
-      name,
-      brand,
-      email,
-      phone: phone || "",
+      name: String(name).trim(),
+      brand: String(brand).trim(),
+      email: String(email).trim(),
+      phone: phone ? String(phone).trim() : "",
       services: Array.isArray(services) && services.length > 0 ? services : ["Web Development"],
       contractValue: Number(contractValue) || 0,
       retainerMonthly: Number(retainerMonthly) || 0,
@@ -58,18 +63,21 @@ export async function POST(request: Request) {
       deadline: deadline || "",
       status: status || "active",
       progress: typeof progress === "number" ? progress : 10,
-      notes: notes || "",
+      notes: notes ? String(notes) : "",
       links: links || {},
     });
 
     // If converted from a lead, update the lead status to "won"
     if (leadId) {
-      await updateLead(leadId, { status: "won", notes: `Converted to active client: ${brand}` });
+      await updateLead(leadId, { status: "won", notes: `Converted to active client: ${brand}` }).catch(() => {});
     }
 
     return NextResponse.json({ success: true, client: newClient }, { status: 201 });
-  } catch (err: unknown) {
-    return NextResponse.json({ error: "Failed to create client" }, { status: 500 });
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Failed to create client" },
+      { status: 500 }
+    );
   }
 }
 
@@ -93,8 +101,11 @@ export async function PATCH(request: Request) {
     }
 
     return NextResponse.json({ success: true, client: updated });
-  } catch (err: unknown) {
-    return NextResponse.json({ error: "Failed to update client" }, { status: 500 });
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Failed to update client" },
+      { status: 500 }
+    );
   }
 }
 
@@ -111,6 +122,13 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ error: "Client ID is required" }, { status: 400 });
   }
 
-  await deleteClient(id);
-  return NextResponse.json({ success: true, message: "Client deleted" });
+  try {
+    await deleteClient(id);
+    return NextResponse.json({ success: true, message: "Client deleted" });
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Failed to delete client" },
+      { status: 500 }
+    );
+  }
 }

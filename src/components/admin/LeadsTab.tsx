@@ -8,15 +8,10 @@ import {
   Mail,
   Phone,
   Globe,
-  TrendingUp,
-  DollarSign,
   UserCheck,
   Trash2,
-  ExternalLink,
-  MessageSquare,
-  Sparkles,
-  CheckCircle,
-  Clock,
+  Edit2,
+  AlertCircle,
 } from "lucide-react";
 import { Lead } from "@/lib/db";
 import GoogleSheetsModal from "./GoogleSheetsModal";
@@ -29,6 +24,28 @@ interface LeadsTabProps {
   onSaveWebhookUrl: (url: string) => Promise<void>;
 }
 
+const AVAILABLE_SERVICES = [
+  "Web Development",
+  "Meta Ads (IG & FB)",
+  "Google Ads (Search & PMax)",
+  "Social Media Strategy",
+  "Full Growth Suite (Web + Ads)",
+];
+
+const EMPTY_LEAD_FORM = {
+  name: "",
+  email: "",
+  phone: "",
+  website: "",
+  services: ["Web Development"],
+  budget: "₹50k - ₹1.5 Lakh",
+  details: "",
+  status: "new" as Lead["status"],
+  estimatedValue: 75000,
+  source: "manual",
+  notes: "",
+};
+
 export default function LeadsTab({
   leads,
   onRefresh,
@@ -38,34 +55,15 @@ export default function LeadsTab({
 }: LeadsTabProps) {
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
-  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [isFormModalOpen, setIsFormModalOpen] = useState(false);
+  const [editingLeadId, setEditingLeadId] = useState<string | null>(null);
   const [isSheetsModalOpen, setIsSheetsModalOpen] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
-  // New lead form state
-  const [newLead, setNewLead] = useState({
-    name: "",
-    email: "",
-    phone: "",
-    website: "",
-    services: ["Web Development"],
-    budget: "₹50k - ₹1.5 Lakh",
-    details: "",
-    status: "new" as Lead["status"],
-    estimatedValue: 75000,
-    source: "manual",
-    notes: "",
-  });
-  const [creatingLead, setCreatingLead] = useState(false);
-
-  const availableServices = [
-    "Web Development",
-    "Meta Ads (IG & FB)",
-    "Google Ads (Search & PMax)",
-    "Social Media Strategy",
-    "Full Growth Suite (Web + Ads)",
-  ];
+  const [leadForm, setLeadForm] = useState(EMPTY_LEAD_FORM);
+  const [savingLead, setSavingLead] = useState(false);
 
   const filteredLeads = leads.filter((l) => {
     const matchesSearch =
@@ -78,59 +76,95 @@ export default function LeadsTab({
     return matchesSearch && matchesStatus;
   });
 
+  const openAddModal = () => {
+    setEditingLeadId(null);
+    setLeadForm(EMPTY_LEAD_FORM);
+    setActionError(null);
+    setIsFormModalOpen(true);
+  };
+
+  const openEditModal = (lead: Lead) => {
+    setEditingLeadId(lead._id);
+    setLeadForm({
+      name: lead.name || "",
+      email: lead.email || "",
+      phone: lead.phone || "",
+      website: lead.website || "",
+      services: lead.services && lead.services.length > 0 ? lead.services : ["Web Development"],
+      budget: lead.budget || "₹50k - ₹1.5 Lakh",
+      details: lead.details || "",
+      status: lead.status || "new",
+      estimatedValue: lead.estimatedValue || 0,
+      source: lead.source || "manual",
+      notes: lead.notes || "",
+    });
+    setActionError(null);
+    setIsFormModalOpen(true);
+  };
+
   const handleStatusChange = async (id: string, newStatus: Lead["status"]) => {
+    setActionError(null);
     try {
-      await fetch("/api/admin/leads", {
+      const res = await fetch("/api/admin/leads", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id, status: newStatus }),
       });
+      const data = await res.json();
+      if (!res.ok) {
+        setActionError(data.error || "Failed to update lead status.");
+        return;
+      }
       await onRefresh();
-    } catch (err) {
-      console.error("Status update error:", err);
+    } catch {
+      setActionError("Network error while updating lead status.");
     }
   };
 
   const handleDeleteLead = async (id: string) => {
     if (!confirm("Are you sure you want to delete this lead?")) return;
+    setActionError(null);
     try {
-      await fetch(`/api/admin/leads?id=${id}`, { method: "DELETE" });
+      const res = await fetch(`/api/admin/leads?id=${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setActionError(data.error || "Failed to delete lead.");
+        return;
+      }
       await onRefresh();
-    } catch (err) {
-      console.error("Delete lead error:", err);
+    } catch {
+      setActionError("Network error while deleting lead.");
     }
   };
 
-  const handleCreateLead = async (e: React.FormEvent) => {
+  const handleSaveLead = async (e: React.FormEvent) => {
     e.preventDefault();
-    setCreatingLead(true);
+    setSavingLead(true);
+    setActionError(null);
+
     try {
       const res = await fetch("/api/admin/leads", {
-        method: "POST",
+        method: editingLeadId ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(newLead),
+        body: JSON.stringify(editingLeadId ? { id: editingLeadId, ...leadForm } : leadForm),
       });
-      if (res.ok) {
-        setIsAddModalOpen(false);
-        setNewLead({
-          name: "",
-          email: "",
-          phone: "",
-          website: "",
-          services: ["Web Development"],
-          budget: "₹50k - ₹1.5 Lakh",
-          details: "",
-          status: "new",
-          estimatedValue: 75000,
-          source: "manual",
-          notes: "",
-        });
-        await onRefresh();
+      const data = await res.json();
+
+      if (!res.ok) {
+        setActionError(data.error || "Failed to save lead.");
+        return;
       }
-    } catch (err) {
-      console.error("Create lead error:", err);
+
+      setIsFormModalOpen(false);
+      setEditingLeadId(null);
+      setLeadForm(EMPTY_LEAD_FORM);
+      await onRefresh();
+    } catch {
+      setActionError("Network error while saving lead.");
     } finally {
-      setCreatingLead(false);
+      setSavingLead(false);
     }
   };
 
@@ -155,12 +189,12 @@ export default function LeadsTab({
   };
 
   const toggleService = (svc: string) => {
-    if (newLead.services.includes(svc)) {
-      if (newLead.services.length > 1) {
-        setNewLead({ ...newLead, services: newLead.services.filter((s) => s !== svc) });
+    if (leadForm.services.includes(svc)) {
+      if (leadForm.services.length > 1) {
+        setLeadForm({ ...leadForm, services: leadForm.services.filter((s) => s !== svc) });
       }
     } else {
-      setNewLead({ ...newLead, services: [...newLead.services, svc] });
+      setLeadForm({ ...leadForm, services: [...leadForm.services, svc] });
     }
   };
 
@@ -215,7 +249,6 @@ export default function LeadsTab({
 
       {/* Action Header & Search */}
       <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
-        {/* Search */}
         <div className="relative flex-1 max-w-md">
           <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#a8a29e]" />
           <input
@@ -227,7 +260,6 @@ export default function LeadsTab({
           />
         </div>
 
-        {/* Buttons */}
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -240,7 +272,7 @@ export default function LeadsTab({
 
           <button
             type="button"
-            onClick={() => setIsAddModalOpen(true)}
+            onClick={openAddModal}
             className="px-4 py-2.5 rounded-xl bg-[#facc15] text-[#0c0a09] font-bold text-xs uppercase tracking-wider flex items-center gap-1.5 hover:bg-[#fef08a] transition-all shadow-md active:scale-95"
           >
             <Plus className="w-4 h-4" />
@@ -249,7 +281,14 @@ export default function LeadsTab({
         </div>
       </div>
 
-      {/* Sync feedback notice */}
+      {/* Error & Sync Banners */}
+      {actionError && (
+        <div className="p-3 rounded-xl bg-red-950/60 border border-red-500/40 text-red-200 text-xs font-mono flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>{actionError}</span>
+        </div>
+      )}
+
       {syncMessage && (
         <div className="p-3 rounded-xl bg-[#241a13] border border-[#facc15]/40 text-[#fef08a] text-xs font-mono text-center">
           {syncMessage}
@@ -370,18 +409,22 @@ export default function LeadsTab({
                   <span className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-[#241a13] text-[#facc15] font-bold border border-[#facc15]/20">
                     Budget: {lead.budget}
                   </span>
+                  {typeof lead.estimatedValue === "number" && lead.estimatedValue > 0 && (
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-[#1c1815] text-emerald-400 font-bold border border-emerald-500/20">
+                      Est: ₹{lead.estimatedValue.toLocaleString("en-IN")}
+                    </span>
+                  )}
                 </div>
 
-                {lead.details && (
+                {(lead.notes || lead.details) && (
                   <p className="text-xs text-[#a8a29e] italic line-clamp-2 pt-0.5">
-                    &ldquo;{lead.details}&rdquo;
+                    &ldquo;{lead.notes || lead.details}&rdquo;
                   </p>
                 )}
               </div>
 
               {/* Right Column: Actions & Status selector */}
               <div className="flex flex-row md:flex-col items-center md:items-end justify-between md:justify-center gap-2 pt-3 md:pt-0 border-t md:border-t-0 border-[#2e2620]">
-                {/* Pipeline selector */}
                 <select
                   value={lead.status}
                   onChange={(e) => handleStatusChange(lead._id, e.target.value as Lead["status"])}
@@ -395,7 +438,7 @@ export default function LeadsTab({
                   <option value="lost">Status: Lost</option>
                 </select>
 
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5">
                   {lead.status !== "won" && (
                     <button
                       type="button"
@@ -406,6 +449,15 @@ export default function LeadsTab({
                       <span>Convert to Client</span>
                     </button>
                   )}
+
+                  <button
+                    type="button"
+                    onClick={() => openEditModal(lead)}
+                    className="p-1.5 rounded-xl bg-[#1c1815] border border-[#2e2620] text-[#a8a29e] hover:text-[#facc15] hover:border-[#facc15]/40 transition-colors"
+                    title="Edit lead"
+                  >
+                    <Edit2 className="w-4 h-4" />
+                  </button>
 
                   <button
                     type="button"
@@ -422,21 +474,29 @@ export default function LeadsTab({
         )}
       </div>
 
-      {/* Add Lead Modal */}
-      {isAddModalOpen && (
+      {/* Add / Edit Lead Modal */}
+      {isFormModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm overflow-y-auto">
-          <div className="relative w-full max-w-lg rounded-3xl bg-[#14110f] border border-[#facc15]/30 p-6 sm:p-8 shadow-2xl my-8">
+          <div className="relative w-full max-w-lg rounded-3xl bg-[#14110f] border border-[#facc15]/30 p-6 sm:p-8 shadow-2xl my-8 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-4 border-b border-[#2e2620]">
-              <h3 className="text-xl font-bold text-[#faf7f2]">Add New Lead</h3>
+              <h3 className="text-xl font-bold text-[#faf7f2]">
+                {editingLeadId ? "Edit Lead Details" : "Add New Lead"}
+              </h3>
               <button
-                onClick={() => setIsAddModalOpen(false)}
+                onClick={() => setIsFormModalOpen(false)}
                 className="p-2 text-[#a8a29e] hover:text-[#faf7f2]"
               >
                 &times;
               </button>
             </div>
 
-            <form onSubmit={handleCreateLead} className="mt-5 space-y-4">
+            <form onSubmit={handleSaveLead} className="mt-5 space-y-4">
+              {actionError && (
+                <div className="p-2.5 rounded-xl bg-red-950/60 border border-red-500/40 text-red-200 text-xs font-mono">
+                  {actionError}
+                </div>
+              )}
+
               <div>
                 <label className="block text-xs font-mono uppercase text-[#a8a29e] mb-1">
                   Full Name *
@@ -444,8 +504,8 @@ export default function LeadsTab({
                 <input
                   type="text"
                   required
-                  value={newLead.name}
-                  onChange={(e) => setNewLead({ ...newLead, name: e.target.value })}
+                  value={leadForm.name}
+                  onChange={(e) => setLeadForm({ ...leadForm, name: e.target.value })}
                   placeholder="e.g. Alex Rivera"
                   className="w-full px-3.5 py-2.5 rounded-xl bg-[#1c1815] border border-[#2e2620] text-xs text-[#faf7f2] focus:outline-none focus:border-[#facc15]"
                 />
@@ -459,8 +519,8 @@ export default function LeadsTab({
                   <input
                     type="email"
                     required
-                    value={newLead.email}
-                    onChange={(e) => setNewLead({ ...newLead, email: e.target.value })}
+                    value={leadForm.email}
+                    onChange={(e) => setLeadForm({ ...leadForm, email: e.target.value })}
                     placeholder="alex@brand.com"
                     className="w-full px-3.5 py-2.5 rounded-xl bg-[#1c1815] border border-[#2e2620] text-xs text-[#faf7f2] focus:outline-none focus:border-[#facc15]"
                   />
@@ -471,8 +531,8 @@ export default function LeadsTab({
                   </label>
                   <input
                     type="text"
-                    value={newLead.phone}
-                    onChange={(e) => setNewLead({ ...newLead, phone: e.target.value })}
+                    value={leadForm.phone}
+                    onChange={(e) => setLeadForm({ ...leadForm, phone: e.target.value })}
                     placeholder="+91 98765 43210"
                     className="w-full px-3.5 py-2.5 rounded-xl bg-[#1c1815] border border-[#2e2620] text-xs text-[#faf7f2] focus:outline-none focus:border-[#facc15]"
                   />
@@ -485,8 +545,8 @@ export default function LeadsTab({
                 </label>
                 <input
                   type="text"
-                  value={newLead.website}
-                  onChange={(e) => setNewLead({ ...newLead, website: e.target.value })}
+                  value={leadForm.website}
+                  onChange={(e) => setLeadForm({ ...leadForm, website: e.target.value })}
                   placeholder="https://brand.com"
                   className="w-full px-3.5 py-2.5 rounded-xl bg-[#1c1815] border border-[#2e2620] text-xs text-[#faf7f2] focus:outline-none focus:border-[#facc15]"
                 />
@@ -497,13 +557,13 @@ export default function LeadsTab({
                   Services Interested In
                 </label>
                 <div className="flex flex-wrap gap-1.5">
-                  {availableServices.map((svc) => (
+                  {AVAILABLE_SERVICES.map((svc) => (
                     <button
                       key={svc}
                       type="button"
                       onClick={() => toggleService(svc)}
                       className={`px-2.5 py-1 rounded-lg text-[11px] font-mono transition-all ${
-                        newLead.services.includes(svc)
+                        leadForm.services.includes(svc)
                           ? "bg-[#facc15] text-[#0c0a09] font-bold"
                           : "bg-[#1c1815] text-[#a8a29e] border border-[#2e2620]"
                       }`}
@@ -520,8 +580,8 @@ export default function LeadsTab({
                     Budget Tier
                   </label>
                   <select
-                    value={newLead.budget}
-                    onChange={(e) => setNewLead({ ...newLead, budget: e.target.value })}
+                    value={leadForm.budget}
+                    onChange={(e) => setLeadForm({ ...leadForm, budget: e.target.value })}
                     className="w-full px-3 py-2.5 rounded-xl bg-[#1c1815] border border-[#2e2620] text-xs text-[#faf7f2] focus:outline-none focus:border-[#facc15]"
                   >
                     <option value="Under ₹50,000">Under ₹50,000</option>
@@ -536,8 +596,8 @@ export default function LeadsTab({
                   </label>
                   <input
                     type="number"
-                    value={newLead.estimatedValue}
-                    onChange={(e) => setNewLead({ ...newLead, estimatedValue: Number(e.target.value) })}
+                    value={leadForm.estimatedValue}
+                    onChange={(e) => setLeadForm({ ...leadForm, estimatedValue: Number(e.target.value) })}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-[#1c1815] border border-[#2e2620] text-xs text-[#faf7f2] focus:outline-none focus:border-[#facc15]"
                   />
                 </div>
@@ -545,13 +605,31 @@ export default function LeadsTab({
 
               <div>
                 <label className="block text-xs font-mono uppercase text-[#a8a29e] mb-1">
-                  Notes &amp; Requirements
+                  Pipeline Status
+                </label>
+                <select
+                  value={leadForm.status}
+                  onChange={(e) => setLeadForm({ ...leadForm, status: e.target.value as Lead["status"] })}
+                  className="w-full px-3 py-2.5 rounded-xl bg-[#1c1815] border border-[#2e2620] text-xs text-[#faf7f2] focus:outline-none focus:border-[#facc15]"
+                >
+                  <option value="new">New</option>
+                  <option value="contacted">Contacted</option>
+                  <option value="in_discussion">In Discussion</option>
+                  <option value="proposal_sent">Proposal Sent</option>
+                  <option value="won">Won (Converted)</option>
+                  <option value="lost">Lost</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-mono uppercase text-[#a8a29e] mb-1">
+                  Notes &amp; Follow-up Details
                 </label>
                 <textarea
-                  rows={2}
-                  value={newLead.notes}
-                  onChange={(e) => setNewLead({ ...newLead, notes: e.target.value })}
-                  placeholder="Next.js app, wants to scale Meta ads by Q1..."
+                  rows={3}
+                  value={leadForm.notes}
+                  onChange={(e) => setLeadForm({ ...leadForm, notes: e.target.value })}
+                  placeholder="Next.js app, wants to scale Meta ads..."
                   className="w-full px-3.5 py-2 rounded-xl bg-[#1c1815] border border-[#2e2620] text-xs text-[#faf7f2] focus:outline-none focus:border-[#facc15] resize-none"
                 />
               </div>
@@ -559,17 +637,17 @@ export default function LeadsTab({
               <div className="pt-2 flex justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => setIsAddModalOpen(false)}
+                  onClick={() => setIsFormModalOpen(false)}
                   className="px-4 py-2 rounded-full bg-[#1c1815] text-xs font-mono text-[#a8a29e]"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  disabled={creatingLead}
-                  className="px-6 py-2 rounded-full bg-[#facc15] text-[#0c0a09] font-bold text-xs uppercase"
+                  disabled={savingLead}
+                  className="px-6 py-2 rounded-full bg-[#facc15] text-[#0c0a09] font-bold text-xs uppercase disabled:opacity-50"
                 >
-                  {creatingLead ? "Adding..." : "Save Lead"}
+                  {savingLead ? "Saving..." : editingLeadId ? "Update Lead" : "Save Lead"}
                 </button>
               </div>
             </form>

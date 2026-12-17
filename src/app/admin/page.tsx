@@ -10,10 +10,10 @@ import {
   TrendingUp,
   Settings,
   LogOut,
-  Sparkles,
   RefreshCw,
   ArrowLeft,
-  FileSpreadsheet,
+  Database,
+  AlertTriangle,
 } from "lucide-react";
 import { Lead, Client, Invoice, Transaction, AgencySettings } from "@/lib/db";
 import OverviewTab from "@/components/admin/OverviewTab";
@@ -30,6 +30,8 @@ export default function AdminDashboardPage() {
   const [activeTab, setActiveTab] = useState<AdminTab>("overview");
   const [authChecked, setAuthChecked] = useState(false);
   const [loadingData, setLoadingData] = useState(true);
+  const [storageMode, setStorageMode] = useState<"mongodb" | "local" | null>(null);
+  const [dbError, setDbError] = useState<string | null>(null);
 
   // Core Management State
   const [leads, setLeads] = useState<Lead[]>([]);
@@ -54,13 +56,15 @@ export default function AdminDashboardPage() {
   });
 
   // Cross-tab pre-fill state
-  const [clientToCreate, setClientToCreate] = useState<Partial<Client> | null>(null);
+  const [clientToCreate, setClientToCreate] = useState<(Partial<Client> & { leadId?: string }) | null>(
+    null
+  );
   const [clientForInvoice, setClientForInvoice] = useState<Client | null>(null);
 
   // Check authentication
   const checkAuth = useCallback(async () => {
     try {
-      const res = await fetch("/api/admin/auth");
+      const res = await fetch("/api/admin/auth", { cache: "no-store" });
       const data = await res.json();
       if (!data.authenticated) {
         router.push("/admin/login");
@@ -72,16 +76,17 @@ export default function AdminDashboardPage() {
     }
   }, [router]);
 
-  // Fetch all management data
-  const loadDashboardData = useCallback(async () => {
+  // Fetch all management data directly from live DB without browser caching
+  const loadDashboardData = useCallback(async (silent = false) => {
     try {
-      setLoadingData(true);
+      if (!silent) setLoadingData(true);
+      const fetchOpts: RequestInit = { cache: "no-store" };
       const [leadsRes, clientsRes, invoicesRes, txRes, settingsRes] = await Promise.all([
-        fetch("/api/admin/leads").then((r) => r.json()),
-        fetch("/api/admin/clients").then((r) => r.json()),
-        fetch("/api/admin/invoices").then((r) => r.json()),
-        fetch("/api/admin/transactions").then((r) => r.json()),
-        fetch("/api/admin/settings").then((r) => r.json()),
+        fetch("/api/admin/leads", fetchOpts).then((r) => r.json()),
+        fetch("/api/admin/clients", fetchOpts).then((r) => r.json()),
+        fetch("/api/admin/invoices", fetchOpts).then((r) => r.json()),
+        fetch("/api/admin/transactions", fetchOpts).then((r) => r.json()),
+        fetch("/api/admin/settings", fetchOpts).then((r) => r.json()),
       ]);
 
       if (leadsRes.leads) setLeads(leadsRes.leads);
@@ -90,10 +95,13 @@ export default function AdminDashboardPage() {
       if (txRes.transactions) setTransactions(txRes.transactions);
       if (txRes.summary) setCashFlowSummary(txRes.summary);
       if (settingsRes.settings) setAgencySettings(settingsRes.settings);
+
+      if (leadsRes.storageMode) setStorageMode(leadsRes.storageMode);
+      setDbError(leadsRes.dbError || null);
     } catch (err) {
       console.error("Dashboard data load error:", err);
     } finally {
-      setLoadingData(false);
+      if (!silent) setLoadingData(false);
     }
   }, []);
 
@@ -102,9 +110,28 @@ export default function AdminDashboardPage() {
   }, [checkAuth]);
 
   useEffect(() => {
-    if (authChecked) {
-      loadDashboardData();
-    }
+    if (!authChecked) return;
+    loadDashboardData();
+
+    // Auto-sync live DB changes between Ashwin & Anirudh on tab focus or every 30s
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === "visible") {
+        loadDashboardData(true);
+      }
+    };
+    window.addEventListener("focus", onFocusOrVisible);
+    document.addEventListener("visibilitychange", onFocusOrVisible);
+    const interval = setInterval(() => {
+      if (document.visibilityState === "visible") {
+        loadDashboardData(true);
+      }
+    }, 30000);
+
+    return () => {
+      window.removeEventListener("focus", onFocusOrVisible);
+      document.removeEventListener("visibilitychange", onFocusOrVisible);
+      clearInterval(interval);
+    };
   }, [authChecked, loadDashboardData]);
 
   const handleLogout = async () => {
@@ -117,17 +144,22 @@ export default function AdminDashboardPage() {
   };
 
   const handleSaveWebhookUrl = async (url: string) => {
-    await fetch("/api/admin/settings", {
+    const res = await fetch("/api/admin/settings", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ googleSheetsWebhookUrl: url }),
     });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.error || "Failed to save webhook URL");
+    }
     setAgencySettings((prev) => ({ ...prev, googleSheetsWebhookUrl: url }));
   };
 
   // Cross-tab workflows
   const handleConvertToClientFromLead = (lead: Lead) => {
     setClientToCreate({
+      leadId: lead._id,
       name: lead.name,
       brand: lead.website ? lead.website.replace(/^https?:\/\//, "").split("/")[0] : lead.name,
       email: lead.email,
@@ -164,6 +196,8 @@ export default function AdminDashboardPage() {
     { id: "settings", label: "Settings", icon: Settings },
   ];
 
+  const defaultPaymentInstructions = `${agencySettings.bankDetails} | UPI: ${agencySettings.upiId}`;
+
   return (
     <div className="min-h-screen bg-[#0c0a09] text-[#faf7f2] flex flex-col justify-between selection:bg-[#facc15] selection:text-[#0c0a09] pb-20 md:pb-8">
       {/* Top Sticky Navbar */}
@@ -187,19 +221,34 @@ export default function AdminDashboardPage() {
               </div>
             </a>
 
-            <div className="hidden sm:flex items-center gap-2 pl-3 border-l border-[#2e2620] text-xs font-mono text-emerald-400">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-              <span>Admin Active</span>
-            </div>
+            {/* Live Database Status Pill */}
+            {storageMode === "mongodb" ? (
+              <div
+                className="flex items-center gap-1.5 pl-3 border-l border-[#2e2620] text-[11px] font-mono text-emerald-400"
+                title="Connected to shared live MongoDB Atlas database"
+              >
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                <Database className="w-3.5 h-3.5 hidden sm:inline" />
+                <span>Live DB</span>
+              </div>
+            ) : storageMode === "local" ? (
+              <div
+                className="flex items-center gap-1.5 pl-3 border-l border-[#2e2620] text-[11px] font-mono text-amber-400"
+                title={dbError || "MongoDB unreachable — running in local fallback mode"}
+              >
+                <AlertTriangle className="w-3.5 h-3.5" />
+                <span>Fallback DB</span>
+              </div>
+            ) : null}
           </div>
 
           {/* Right Action Bar */}
           <div className="flex items-center gap-2">
             <button
-              onClick={loadDashboardData}
+              onClick={() => loadDashboardData(false)}
               disabled={loadingData}
               className="p-2 rounded-xl bg-[#1c1815] border border-[#2e2620] text-[#a8a29e] hover:text-[#facc15] transition-colors"
-              title="Refresh Data"
+              title="Sync Live Data"
             >
               <RefreshCw className={`w-4 h-4 ${loadingData ? "animate-spin" : ""}`} />
             </button>
@@ -225,6 +274,22 @@ export default function AdminDashboardPage() {
 
       {/* Main Content Area with Desktop Tab Bar */}
       <main className="max-w-7xl mx-auto px-4 sm:px-8 py-6 w-full flex-1">
+        {/* Database connectivity warning banner if Atlas isn't connected */}
+        {storageMode === "local" && (
+          <div className="mb-5 p-4 rounded-2xl bg-amber-950/50 border border-amber-500/40 text-amber-200 text-xs font-mono flex items-start gap-3">
+            <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+            <div>
+              <div className="font-bold text-amber-300">
+                Live MongoDB Atlas connection unavailable — using fallback storage.
+              </div>
+              <div className="mt-1 text-amber-200/80">
+                To ensure Ashwin &amp; Anirudh share live persistent data on <code className="text-[#facc15]">delulogic.in</code>, verify <code className="text-[#facc15]">MONGODB_URI</code> is set in your hosting environment variables and add <code className="text-[#facc15]">0.0.0.0/0</code> to MongoDB Atlas &rarr; Network Access.
+                {dbError ? ` (${dbError})` : ""}
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Desktop Navigation Tabs */}
         <div className="hidden md:flex items-center gap-1.5 pb-6 border-b border-[#2e2620] mb-6">
           {navTabs.map((tab) => {
@@ -265,7 +330,7 @@ export default function AdminDashboardPage() {
         {activeTab === "leads" && (
           <LeadsTab
             leads={leads}
-            onRefresh={loadDashboardData}
+            onRefresh={() => loadDashboardData(true)}
             onConvertToClient={handleConvertToClientFromLead}
             currentWebhookUrl={agencySettings.googleSheetsWebhookUrl}
             onSaveWebhookUrl={handleSaveWebhookUrl}
@@ -275,7 +340,7 @@ export default function AdminDashboardPage() {
         {activeTab === "clients" && (
           <ClientsTab
             clients={clients}
-            onRefresh={loadDashboardData}
+            onRefresh={() => loadDashboardData(true)}
             onCreateInvoiceForClient={handleCreateInvoiceForClient}
             initialNewClientData={clientToCreate}
             onClearInitialClientData={() => setClientToCreate(null)}
@@ -286,9 +351,10 @@ export default function AdminDashboardPage() {
           <InvoicesTab
             invoices={invoices}
             clients={clients}
-            onRefresh={loadDashboardData}
+            onRefresh={() => loadDashboardData(true)}
             prefilledClient={clientForInvoice}
             onClearPrefilledClient={() => setClientForInvoice(null)}
+            defaultPaymentInstructions={defaultPaymentInstructions}
           />
         )}
 
@@ -296,14 +362,14 @@ export default function AdminDashboardPage() {
           <CashFlowTab
             transactions={transactions}
             summary={cashFlowSummary}
-            onRefresh={loadDashboardData}
+            onRefresh={() => loadDashboardData(true)}
           />
         )}
 
         {activeTab === "settings" && (
           <SettingsTab
             settings={agencySettings}
-            onRefresh={loadDashboardData}
+            onRefresh={() => loadDashboardData(true)}
           />
         )}
       </main>

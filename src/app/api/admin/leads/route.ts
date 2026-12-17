@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { isUserAdminAuthenticated } from "@/lib/adminAuth";
-import { getDbStore, saveLead, updateLead, deleteLead, Lead } from "@/lib/db";
+import { getDbStore, saveLead, updateLead, deleteLead } from "@/lib/db";
+
+export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
   const authenticated = await isUserAdminAuthenticated(request);
@@ -9,7 +11,11 @@ export async function GET(request: Request) {
   }
 
   const store = await getDbStore();
-  return NextResponse.json({ leads: store.leads });
+  return NextResponse.json({
+    leads: store.leads,
+    storageMode: store.storageMode,
+    dbError: store.dbError,
+  });
 }
 
 export async function POST(request: Request) {
@@ -27,23 +33,26 @@ export async function POST(request: Request) {
     }
 
     const newLead = await saveLead({
-      name,
-      email,
-      phone: phone || "",
-      website: website || "",
+      name: String(name).trim(),
+      email: String(email).trim(),
+      phone: phone ? String(phone).trim() : "",
+      website: website ? String(website).trim() : "",
       services: Array.isArray(services) && services.length > 0 ? services : ["Web Development"],
       budget: budget || "₹50k - ₹1.5 Lakh",
-      details: details || "",
+      details: details ? String(details) : "",
       status: status || "new",
       estimatedValue: Number(estimatedValue) || 0,
       source: source || "manual",
-      notes: notes || "",
+      notes: notes ? String(notes) : "",
       syncedToSheets: false,
     });
 
     return NextResponse.json({ success: true, lead: newLead }, { status: 201 });
   } catch (err) {
-    return NextResponse.json({ error: "Failed to create lead" }, { status: 500 });
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Failed to create lead" },
+      { status: 500 }
+    );
   }
 }
 
@@ -68,7 +77,10 @@ export async function PATCH(request: Request) {
 
     return NextResponse.json({ success: true, lead: updated });
   } catch (err) {
-    return NextResponse.json({ error: "Failed to update lead" }, { status: 500 });
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Failed to update lead" },
+      { status: 500 }
+    );
   }
 }
 
@@ -85,6 +97,13 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ error: "Lead ID is required" }, { status: 400 });
   }
 
-  await deleteLead(id);
-  return NextResponse.json({ success: true, message: "Lead deleted" });
+  try {
+    await deleteLead(id);
+    return NextResponse.json({ success: true, message: "Lead deleted" });
+  } catch (err) {
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Failed to delete lead" },
+      { status: 500 }
+    );
+  }
 }

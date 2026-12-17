@@ -7,6 +7,8 @@ import {
   SESSION_MAX_AGE_SECONDS,
 } from "@/lib/adminAuth";
 
+export const dynamic = "force-dynamic";
+
 export async function GET(request: Request) {
   const authenticated = await isUserAdminAuthenticated(request);
   return NextResponse.json({ authenticated });

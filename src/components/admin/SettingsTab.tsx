@@ -1,17 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import {
   FileSpreadsheet,
-  Building,
   CreditCard,
-  Mail,
-  Phone,
-  ShieldCheck,
   Save,
   Check,
   Copy,
-  ExternalLink,
+  AlertCircle,
 } from "lucide-react";
 import { AgencySettings } from "@/lib/db";
 
@@ -24,12 +20,18 @@ export default function SettingsTab({ settings, onRefresh }: SettingsTabProps) {
   const [formData, setFormData] = useState<AgencySettings>(settings);
   const [saving, setSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
+
+  useEffect(() => {
+    setFormData(settings);
+  }, [settings]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
     setSaveSuccess(false);
+    setSaveError(null);
 
     try {
       const res = await fetch("/api/admin/settings", {
@@ -37,14 +39,17 @@ export default function SettingsTab({ settings, onRefresh }: SettingsTabProps) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(formData),
       });
+      const data = await res.json();
 
       if (res.ok) {
         setSaveSuccess(true);
         setTimeout(() => setSaveSuccess(false), 3000);
         await onRefresh();
+      } else {
+        setSaveError(data.error || "Failed to save settings.");
       }
-    } catch (err) {
-      console.error("Save settings error:", err);
+    } catch {
+      setSaveError("Network error while saving settings.");
     } finally {
       setSaving(false);
     }
@@ -219,8 +224,13 @@ export default function SettingsTab({ settings, onRefresh }: SettingsTabProps) {
         </div>
 
         {/* Save button */}
-        <div className="flex items-center justify-between">
-          {saveSuccess ? (
+        <div className="flex items-center justify-between gap-3">
+          {saveError ? (
+            <span className="text-xs text-red-400 font-mono flex items-center gap-1.5">
+              <AlertCircle className="w-4 h-4" />
+              <span>{saveError}</span>
+            </span>
+          ) : saveSuccess ? (
             <span className="text-xs text-emerald-400 font-mono flex items-center gap-1.5">
               <Check className="w-4 h-4" />
               <span>Settings saved successfully!</span>
