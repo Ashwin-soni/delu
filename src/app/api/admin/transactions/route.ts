@@ -15,38 +15,46 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Unauthorized access" }, { status: 401 });
   }
 
-  const store = await getDbStore();
-  const transactions = store.transactions;
-
-  let totalInflow = 0;
-  let totalOutflow = 0;
-
-  for (const t of transactions) {
-    if (t.type === "inflow") {
-      totalInflow += Number(t.amount) || 0;
-    } else {
-      totalOutflow += Number(t.amount) || 0;
+  try {
+    const store = await getDbStore();
+    const transactions = store.transactions;
+  
+    let totalInflow = 0;
+    let totalOutflow = 0;
+  
+    for (const t of transactions) {
+      if (t.type === "inflow") {
+        totalInflow += Number(t.amount) || 0;
+      } else {
+        totalOutflow += Number(t.amount) || 0;
+      }
     }
+  
+    const netProfit = totalInflow - totalOutflow;
+  
+    const pendingInvoices = store.invoices.filter(
+      (inv) => inv.type === "invoice" && inv.status !== "paid"
+    );
+    const pendingReceivables = pendingInvoices.reduce((acc, inv) => acc + (Number(inv.total) || 0), 0);
+  
+    return NextResponse.json({
+      transactions,
+      summary: {
+        totalInflow,
+        totalOutflow,
+        netProfit,
+        pendingReceivables,
+        transactionCount: transactions.length,
+      },
+      storageMode: store.storageMode,
+    });
+  } catch (err) {
+    console.error("CRM database read failed:", err);
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Unable to load CRM data. Check MongoDB Atlas connection." },
+      { status: 503 }
+    );
   }
-
-  const netProfit = totalInflow - totalOutflow;
-
-  const pendingInvoices = store.invoices.filter(
-    (inv) => inv.type === "invoice" && inv.status !== "paid"
-  );
-  const pendingReceivables = pendingInvoices.reduce((acc, inv) => acc + (Number(inv.total) || 0), 0);
-
-  return NextResponse.json({
-    transactions,
-    summary: {
-      totalInflow,
-      totalOutflow,
-      netProfit,
-      pendingReceivables,
-      transactionCount: transactions.length,
-    },
-    storageMode: store.storageMode,
-  });
 }
 
 export async function POST(request: Request) {

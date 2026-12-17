@@ -81,13 +81,24 @@ export default function AdminDashboardPage() {
     try {
       if (!silent) setLoadingData(true);
       const fetchOpts: RequestInit = { cache: "no-store" };
-      const [leadsRes, clientsRes, invoicesRes, txRes, settingsRes] = await Promise.all([
-        fetch("/api/admin/leads", fetchOpts).then((r) => r.json()),
-        fetch("/api/admin/clients", fetchOpts).then((r) => r.json()),
-        fetch("/api/admin/invoices", fetchOpts).then((r) => r.json()),
-        fetch("/api/admin/transactions", fetchOpts).then((r) => r.json()),
-        fetch("/api/admin/settings", fetchOpts).then((r) => r.json()),
-      ]);
+      const endpoints = [
+        "/api/admin/leads",
+        "/api/admin/clients",
+        "/api/admin/invoices",
+        "/api/admin/transactions",
+        "/api/admin/settings",
+      ];
+      const responses = await Promise.all(
+        endpoints.map(async (url) => {
+          const response = await fetch(url, fetchOpts);
+          const data = await response.json();
+          if (!response.ok) {
+            throw new Error(data.error || `Failed to load ${url}`);
+          }
+          return data;
+        })
+      );
+      const [leadsRes, clientsRes, invoicesRes, txRes, settingsRes] = responses;
 
       if (leadsRes.leads) setLeads(leadsRes.leads);
       if (clientsRes.clients) setClients(clientsRes.clients);
@@ -99,6 +110,9 @@ export default function AdminDashboardPage() {
       if (leadsRes.storageMode) setStorageMode(leadsRes.storageMode);
       setDbError(leadsRes.dbError || null);
     } catch (err) {
+      const message = err instanceof Error ? err.message : "Unable to load CRM data.";
+      setStorageMode(null);
+      setDbError(message);
       console.error("Dashboard data load error:", err);
     } finally {
       if (!silent) setLoadingData(false);
@@ -275,15 +289,17 @@ export default function AdminDashboardPage() {
       {/* Main Content Area with Desktop Tab Bar */}
       <main className="max-w-7xl mx-auto px-4 sm:px-8 py-6 w-full flex-1">
         {/* Database connectivity warning banner if Atlas isn't connected */}
-        {storageMode === "local" && (
+        {(storageMode === "local" || dbError) && (
           <div className="mb-5 p-4 rounded-2xl bg-amber-950/50 border border-amber-500/40 text-amber-200 text-xs font-mono flex items-start gap-3">
             <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
             <div>
               <div className="font-bold text-amber-300">
-                Live MongoDB Atlas connection unavailable — using fallback storage.
+                {storageMode === "local"
+                  ? "MongoDB Atlas unavailable — local development fallback is active."
+                  : "MongoDB Atlas connection failed — CRM data could not be loaded."}
               </div>
               <div className="mt-1 text-amber-200/80">
-                To ensure Ashwin &amp; Anirudh share live persistent data on <code className="text-[#facc15]">delulogic.in</code>, verify <code className="text-[#facc15]">MONGODB_URI</code> is set in your hosting environment variables and add <code className="text-[#facc15]">0.0.0.0/0</code> to MongoDB Atlas &rarr; Network Access.
+                Check the Vercel environment variables <code className="text-[#facc15]">MONGODB_URI</code> and <code className="text-[#facc15]">MONGODB_DB</code>, then verify MongoDB Atlas Network Access allows your deployment to connect.
                 {dbError ? ` (${dbError})` : ""}
               </div>
             </div>

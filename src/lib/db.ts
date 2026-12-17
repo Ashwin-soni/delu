@@ -423,41 +423,25 @@ async function getMongoDb() {
   return client.db(process.env.MONGODB_DB || "delulogic");
 }
 
+// Vercel's filesystem (including /tmp) is ephemeral. In production, MongoDB
+// must be the only source of truth; never report a successful write to local storage.
+function isProductionRuntime(): boolean {
+  return process.env.NODE_ENV === "production" || Boolean(process.env.VERCEL);
+}
+
 // Seed MongoDB ONCE if database has never been initialized (meta flag prevents deleted items from returning)
 async function ensureMongoSeeded(db: Awaited<ReturnType<typeof getMongoDb>>) {
-  const metaDoc = await db.collection("settings").findOne({ _id: "agency_meta" as unknown as object });
-  if (metaDoc?.seeded) return;
-
-  const [leadCount, clientCount, invoiceCount, txCount] = await Promise.all([
-    db.collection("leads").countDocuments(),
-    db.collection("clients").countDocuments(),
-    db.collection("invoices").countDocuments(),
-    db.collection("transactions").countDocuments(),
-  ]);
-
-  if (leadCount === 0 && clientCount === 0 && invoiceCount === 0 && txCount === 0) {
-    if (DEFAULT_STORE.leads.length > 0) {
-      await db.collection("leads").insertMany(DEFAULT_STORE.leads as unknown as object[]);
-    }
-    if (DEFAULT_STORE.clients.length > 0) {
-      await db.collection("clients").insertMany(DEFAULT_STORE.clients as unknown as object[]);
-    }
-    if (DEFAULT_STORE.invoices.length > 0) {
-      await db.collection("invoices").insertMany(DEFAULT_STORE.invoices as unknown as object[]);
-    }
-    if (DEFAULT_STORE.transactions.length > 0) {
-      await db.collection("transactions").insertMany(DEFAULT_STORE.transactions as unknown as object[]);
-    }
-    await db.collection("settings").updateOne(
-      { _id: "agency_settings" as unknown as object },
-      { $setOnInsert: DEFAULT_STORE.settings },
-      { upsert: true }
-    );
-  }
+  // Initialize only the settings document. Do not insert demo leads, clients,
+  // invoices, or transactions into a real agency database.
+  await db.collection("settings").updateOne(
+    { _id: "agency_settings" as unknown as object },
+    { $setOnInsert: DEFAULT_STORE.settings },
+    { upsert: true }
+  );
 
   await db.collection("settings").updateOne(
     { _id: "agency_meta" as unknown as object },
-    { $set: { seeded: true, seededAt: new Date().toISOString() } },
+    { $setOnInsert: { seeded: true, initializedAt: new Date().toISOString() } },
     { upsert: true }
   );
 }
@@ -551,7 +535,14 @@ export async function getDbStore(): Promise<DbStoreResult> {
     };
   } catch (err) {
     const dbError = err instanceof Error ? err.message : "Database connection error";
-    console.warn("MongoDB unavailable, using local fallback store:", dbError);
+    console.error("MongoDB read failed:", dbError);
+
+    if (isProductionRuntime()) {
+      throw new Error(`MongoDB is unavailable. CRM data was not loaded: ${dbError}`);
+    }
+
+    // Local JSON storage is only a development convenience. It is never used
+    // by production deployments because serverless filesystems are ephemeral.
     const local = readLocalStore();
     return {
       ...local,
@@ -582,7 +573,7 @@ export async function saveLead(
     );
     return lead;
   } catch (err) {
-    if (process.env.VERCEL) {
+    if (isProductionRuntime()) {
       throw new Error(`Live database error: ${err instanceof Error ? err.message : "MongoDB unreachable"}`);
     }
     const store = readLocalStore();
@@ -614,7 +605,7 @@ export async function updateLead(id: string, updates: Partial<Lead>): Promise<Le
     }
     return null;
   } catch (err) {
-    if (process.env.VERCEL) {
+    if (isProductionRuntime()) {
       throw new Error(`Live database error: ${err instanceof Error ? err.message : "MongoDB unreachable"}`);
     }
     const store = readLocalStore();
@@ -640,7 +631,7 @@ export async function deleteLead(id: string): Promise<boolean> {
     }
     return true;
   } catch (err) {
-    if (process.env.VERCEL) {
+    if (isProductionRuntime()) {
       throw new Error(`Live database error: ${err instanceof Error ? err.message : "MongoDB unreachable"}`);
     }
     const store = readLocalStore();
@@ -671,7 +662,7 @@ export async function saveClient(
     );
     return newClient;
   } catch (err) {
-    if (process.env.VERCEL) {
+    if (isProductionRuntime()) {
       throw new Error(`Live database error: ${err instanceof Error ? err.message : "MongoDB unreachable"}`);
     }
     const store = readLocalStore();
@@ -703,7 +694,7 @@ export async function updateClient(id: string, updates: Partial<Client>): Promis
     }
     return null;
   } catch (err) {
-    if (process.env.VERCEL) {
+    if (isProductionRuntime()) {
       throw new Error(`Live database error: ${err instanceof Error ? err.message : "MongoDB unreachable"}`);
     }
     const store = readLocalStore();
@@ -724,7 +715,7 @@ export async function deleteClient(id: string): Promise<boolean> {
     await db.collection("clients").deleteOne(buildIdFilter(id) as object);
     return true;
   } catch (err) {
-    if (process.env.VERCEL) {
+    if (isProductionRuntime()) {
       throw new Error(`Live database error: ${err instanceof Error ? err.message : "MongoDB unreachable"}`);
     }
     const store = readLocalStore();
@@ -755,7 +746,7 @@ export async function saveInvoice(
     );
     return invoice;
   } catch (err) {
-    if (process.env.VERCEL) {
+    if (isProductionRuntime()) {
       throw new Error(`Live database error: ${err instanceof Error ? err.message : "MongoDB unreachable"}`);
     }
     const store = readLocalStore();
@@ -787,7 +778,7 @@ export async function updateInvoice(id: string, updates: Partial<Invoice>): Prom
     }
     return null;
   } catch (err) {
-    if (process.env.VERCEL) {
+    if (isProductionRuntime()) {
       throw new Error(`Live database error: ${err instanceof Error ? err.message : "MongoDB unreachable"}`);
     }
     const store = readLocalStore();
@@ -808,7 +799,7 @@ export async function deleteInvoice(id: string): Promise<boolean> {
     await db.collection("invoices").deleteOne(buildIdFilter(id) as object);
     return true;
   } catch (err) {
-    if (process.env.VERCEL) {
+    if (isProductionRuntime()) {
       throw new Error(`Live database error: ${err instanceof Error ? err.message : "MongoDB unreachable"}`);
     }
     const store = readLocalStore();
@@ -823,7 +814,12 @@ export async function hasTransactionForInvoice(invoiceNumber: string): Promise<b
     const db = await getMongoDb();
     const existing = await db.collection("transactions").findOne({ referenceInvoiceId: invoiceNumber });
     return !!existing;
-  } catch {
+  } catch (err) {
+    if (isProductionRuntime()) {
+      throw new Error(
+        `MongoDB transaction lookup failed: ${err instanceof Error ? err.message : "MongoDB unavailable"}`
+      );
+    }
     const store = readLocalStore();
     return store.transactions.some((t) => t.referenceInvoiceId === invoiceNumber);
   }
@@ -849,7 +845,7 @@ export async function saveTransaction(
     );
     return transaction;
   } catch (err) {
-    if (process.env.VERCEL) {
+    if (isProductionRuntime()) {
       throw new Error(`Live database error: ${err instanceof Error ? err.message : "MongoDB unreachable"}`);
     }
     const store = readLocalStore();
@@ -883,7 +879,7 @@ export async function updateTransaction(
     }
     return null;
   } catch (err) {
-    if (process.env.VERCEL) {
+    if (isProductionRuntime()) {
       throw new Error(`Live database error: ${err instanceof Error ? err.message : "MongoDB unreachable"}`);
     }
     const store = readLocalStore();
@@ -904,7 +900,7 @@ export async function deleteTransaction(id: string): Promise<boolean> {
     await db.collection("transactions").deleteOne(buildIdFilter(id) as object);
     return true;
   } catch (err) {
-    if (process.env.VERCEL) {
+    if (isProductionRuntime()) {
       throw new Error(`Live database error: ${err instanceof Error ? err.message : "MongoDB unreachable"}`);
     }
     const store = readLocalStore();
@@ -939,7 +935,7 @@ export async function updateSettings(settingsData: Partial<AgencySettings>): Pro
     }
     return { ...DEFAULT_STORE.settings, ...safeSettings, updatedAt: now };
   } catch (err) {
-    if (process.env.VERCEL) {
+    if (isProductionRuntime()) {
       throw new Error(`Live database error: ${err instanceof Error ? err.message : "MongoDB unreachable"}`);
     }
     const store = readLocalStore();

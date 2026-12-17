@@ -10,12 +10,20 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Unauthorized access" }, { status: 401 });
   }
 
-  const store = await getDbStore();
-  return NextResponse.json({
-    leads: store.leads,
-    storageMode: store.storageMode,
-    dbError: store.dbError,
-  });
+  try {
+    const store = await getDbStore();
+    return NextResponse.json({
+      leads: store.leads,
+      storageMode: store.storageMode,
+      dbError: store.dbError,
+    });
+  } catch (err) {
+    console.error("CRM database read failed:", err);
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Unable to load CRM data. Check MongoDB Atlas connection." },
+      { status: 503 }
+    );
+  }
 }
 
 export async function POST(request: Request) {
